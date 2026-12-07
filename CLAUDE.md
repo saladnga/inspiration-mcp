@@ -35,3 +35,4 @@ uv run fastmcp run src/inspiration_mcp/server.py     # run over stdio
 - Open a PR titled `#<n>: …` with `Closes #<n>` in the body, then stop. I review and merge.
 - Small diffs. Explain non-obvious choices in 1–2 lines in the PR.
 - `data/` is gitignored. No secrets in code.
+- Never add Co-Authored-By or "Generated with Claude" lines to commits or PRs.
