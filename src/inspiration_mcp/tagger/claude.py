@@ -1,0 +1,63 @@
+"""Tagger backed by Claude Haiku vision with structured output."""
+
+import base64
+import mimetypes
+from pathlib import Path
+
+import anthropic
+
+from inspiration_mcp.tagger.base import TagResult
+
+MODEL = "claude-haiku-5-5"
+SUPPORTED_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
+
+PROMPT = """This is a UI screenshot saved as a design reference. Tag it:
+- description: one or two sentences on what the screen shows and how it is laid out.
+- platform: mobile or web.
+- screen_type: the single closest type from the allowed list.
+- components: visible UI components, lowercase-hyphenated (e.g. text-field, tab-bar).
+- palette: 3 to 6 dominant colors as #RRGGBB.
+- tags: a few free-form style descriptors (e.g. minimal, dark, playful)."""
+
+
+class TaggerError(Exception):
+    pass
+
+
+class ClaudeTagger:
+    def __init__(self, client: anthropic.Anthropic | None = None):
+        if client is None:
+            try:
+                client = anthropic.Anthropic()  # credentials from env or `ant auth login`
+            except anthropic.CredentialsError as e:
+                raise TaggerError(
+                    "No Anthropic credentials: set ANTHROPIC_API_KEY or run `ant auth login`."
+                ) from e
+        self.client = client
+
+    def tag(self, image_path: Path) -> TagResult:
+        media_type, _ = mimetypes.guess_type(image_path)
+        if media_type not in SUPPORTED_TYPES:
+            raise TaggerError(f"Unsupported image type {media_type!r} for {image_path}")
+        data = base64.standard_b64encode(Path(image_path).read_bytes()).decode()
+        response = self.client.messages.parse(
+            model=MODEL,
+            max_tokens=4096,
+            output_config={"effort": "low"},  # extraction task; keeps tagging fast
+            output_format=TagResult,
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "image",
+                            "source": {"type": "base64", "media_type": media_type, "data": data},
+                        },
+                        {"type": "text", "text": PROMPT},
+                    ],
+                }
+            ],
+        )
+        if response.stop_reason != "end_turn":  # refusal has no fallback on Haiku 5.5
+            raise TaggerError(f"Tagging {image_path} stopped early: {response.stop_reason}")
+        return response.parsed_output
