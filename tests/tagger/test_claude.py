@@ -75,3 +75,9 @@ def test_live_tags_login_screenshot():
     result = ClaudeTagger().tag(LOGIN_PNG)
     assert result.screen_type == "login"
     assert result.platform == "mobile"
+
+
+def test_prompt_explains_web_section_types():
+    from inspiration_mcp.tagger.claude import PROMPT
+
+    assert "section" in PROMPT and "menu-overlay" in PROMPT

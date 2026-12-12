@@ -193,7 +193,7 @@ Goal: results ranked by my taste, unique heroes on demand, and numbers that prov
 
 - [x] Capture flow: `inspo add` CLI in v1. The watched folder moves to v2 because it can't collect the required note.
 - [x] Tagging model: Claude Haiku. Local Ollama is too slow on an Intel Mac; the `Tagger` interface keeps it swappable.
-- [x] Taxonomy: hybrid. Fixed screen types: onboarding, login, signup, dashboard, settings, profile, checkout, cart, empty-state, pricing, landing-hero, search, list-feed, detail, form, error, notifications, chat, modal-sheet, navigation. Plus free-form tags.
+- [x] Taxonomy: hybrid. Fixed screen types: onboarding, login, signup, dashboard, settings, profile, checkout, cart, empty-state, pricing, landing-hero, search, list-feed, detail, form, error, notifications, chat, modal-sheet, navigation, case-study, portfolio-grid, about, footer, section, menu-overlay. Plus free-form tags.
 - [x] Text embeddings: fastembed + bge-small-en-v1.5 instead of sentence-transformers (no PyTorch on the Intel Mac).
 - [x] Image storage: copied into `data/screens/`, not referenced in place.
 - [x] Notes: a column on `screens`, not a separate table.
