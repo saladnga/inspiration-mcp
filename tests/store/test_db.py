@@ -11,6 +11,7 @@ from inspiration_mcp.store.db import (
     insert_vector,
     knn,
     link_project,
+    search,
 )
 from inspiration_mcp.taxonomy import Platform, ScreenType
 
@@ -115,3 +116,37 @@ def test_link_project_is_idempotent(conn):
 def test_components_round_trip(conn):
     screen_id = insert_screen(conn, make_screen())
     assert get_screen(conn, screen_id).components == ["text-field", "button"]
+
+
+def unit(i: int) -> list[float]:
+    v = [0.0] * EMBEDDING_DIM
+    v[i] = 1.0
+    return v
+
+
+def test_search_filters_before_ranking(conn):
+    # The 3 nearest screens are mobile; filtering to web must still fill the limit.
+    near = [0.9, 0.1] + [0.0] * (EMBEDDING_DIM - 2)
+    for n in range(3):
+        insert_screen(conn, make_screen(sha256=f"m{n}" + "0" * 62), near)
+    for n in range(3):
+        insert_screen(
+            conn, make_screen(sha256=f"w{n}" + "0" * 62, platform=Platform.WEB), unit(5 + n)
+        )
+    hits = search(conn, unit(0), platform=Platform.WEB, limit=3)
+    assert len(hits) == 3
+    assert {get_screen(conn, i).platform for i, _ in hits} == {"web"}
+
+
+def test_search_filters_by_type_and_project(conn):
+    a = insert_screen(conn, make_screen(sha256="a" * 64, projects=["alpha"]), unit(0))
+    insert_screen(conn, make_screen(sha256="b" * 64, screen_type=ScreenType.PRICING), unit(0))
+    assert [i for i, _ in search(conn, unit(0), screen_type=ScreenType.LOGIN)] == [a]
+    assert [i for i, _ in search(conn, unit(0), project="alpha")] == [a]
+    assert search(conn, unit(0), project="nope") == []
+
+
+def test_search_orders_closest_first(conn):
+    far = insert_screen(conn, make_screen(sha256="a" * 64), unit(1))
+    near = insert_screen(conn, make_screen(sha256="b" * 64), unit(0))
+    assert [i for i, _ in search(conn, unit(0))] == [near, far]

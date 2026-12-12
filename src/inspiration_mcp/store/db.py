@@ -163,3 +163,39 @@ def knn(conn: sqlite3.Connection, vector: list[float], k: int) -> list[tuple[int
         " WHERE embedding MATCH ? AND k = ? ORDER BY distance",
         (sqlite_vec.serialize_float32(vector), k),
     ).fetchall()
+
+
+def search(
+    conn: sqlite3.Connection,
+    vector: list[float],
+    platform: Platform | None = None,
+    screen_type: ScreenType | None = None,
+    project: str | None = None,
+    limit: int = 5,
+) -> list[tuple[int, float]]:
+    """Closest screens matching every given filter, as (id, cosine distance).
+
+    Filters apply before ranking, so a filter never empties a truncated KNN result.
+    """
+    # ponytail: exact full scan over all vectors; fine for hundreds of screens. Move the
+    # filters into vec0 metadata columns if the library grows past ~10k.
+    return conn.execute(
+        """
+        SELECT s.id, vec_distance_cosine(v.embedding, :vector) AS distance
+        FROM screens s JOIN screen_vectors v ON v.screen_id = s.id
+        WHERE (:platform IS NULL OR s.platform = :platform)
+          AND (:screen_type IS NULL OR s.screen_type = :screen_type)
+          AND (:project IS NULL OR EXISTS (
+                SELECT 1 FROM screen_projects sp JOIN projects p ON p.id = sp.project_id
+                WHERE sp.screen_id = s.id AND p.name = :project))
+        ORDER BY distance
+        LIMIT :limit
+        """,
+        {
+            "vector": sqlite_vec.serialize_float32(vector),
+            "platform": platform,
+            "screen_type": screen_type,
+            "project": project,
+            "limit": limit,
+        },
+    ).fetchall()
