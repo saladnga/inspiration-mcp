@@ -18,8 +18,8 @@ The expensive work (tagging, embedding) happens once at ingest; searches are che
 
 - **Language:** Python, FastMCP for the server.
 - **Store:** SQLite for metadata, tags, notes and project links; sqlite-vec for vectors; plain folders for images, clips and SVGs.
-- **Models:** sentence-transformers for text, CLIP or SigLIP for images; tagging via Claude API or local Ollama (open decision).
-- **Registration:** `claude mcp add --scope user inspo -- python /path/to/server.py`.
+- **Models:** fastembed (ONNX, no PyTorch) for text, CLIP or SigLIP for images; tagging via Claude Haiku behind a pluggable `Tagger` interface.
+- **Registration:** `claude mcp add --scope user inspo -- uv run --directory <repo> fastmcp run src/inspiration_mcp/server.py`.
 
 ## Modules
 
@@ -97,7 +97,7 @@ Goal: save a screenshot in under 5 seconds and find it again by describing it.
 - 100–200 screenshots, mixed mobile and web, each with a one-line "why I saved it" note.
 - A fixed list of about 20 screen types (onboarding, login, dashboard, settings, checkout, empty state, pricing, landing hero…).
 - 10 test queries I'd actually type, to check search quality by eye.
-- Tagging model decision; an Anthropic API key if going with Claude.
+- An Anthropic API key for the Claude Haiku tagger.
 
 **Tech stack**
 
@@ -106,17 +106,17 @@ Goal: save a screenshot in under 5 seconds and find it again by describing it.
 | Language + env | Python 3.11+, uv |
 | MCP server | FastMCP |
 | Store | SQLite + sqlite-vec, Pydantic models |
-| Text embeddings | sentence-transformers (bge-small-en-v1.5 or all-MiniLM-L6-v2, CPU) |
-| Tagging | Claude Haiku via the anthropic SDK, or Ollama with a small vision model |
-| Capture | watchdog (watched folder), Typer CLI, Pillow for thumbnails |
+| Text embeddings | fastembed with BAAI/bge-small-en-v1.5 (ONNX, CPU) |
+| Tagging | Claude Haiku (`claude-haiku-5-5`) via the anthropic SDK, behind the `Tagger` interface |
+| Capture | Typer CLI, Pillow for thumbnails (watched folder moves to v2) |
 | Tests | pytest |
 
 **Build steps**
 
-- [ ] Repo, uv project, schema (screens, tags, notes, projects).
+- [ ] Repo, uv project, schema (screens with the note as a column, tags, projects).
 - [ ] Tagger: image → JSON (description, platform, screen\_type, components, palette).
-- [ ] Ingest: watched folder + `inspo add <path> --note` CLI.
-- [ ] Embed descriptions + notes; store vectors in sqlite-vec.
+- [ ] Ingest: `inspo add <path> --note` CLI; images copied into `data/screens/`.
+- [ ] Embed descriptions + notes; store vectors in sqlite-vec; search is vector KNN + SQL filters.
 - [ ] MCP tools: `add_screen`, `search_screens`, `get_screen`.
 - [ ] Register with `--scope user`; try it from Claude Code.
 
@@ -191,9 +191,13 @@ Goal: results ranked by my taste, unique heroes on demand, and numbers that prov
 
 ## Open decisions
 
-- [ ] Capture flow: watched folder + Playwright (recommended), CLI, or bookmarklet?
-- [ ] Tagging model: Claude API (small cost, best tags) or local Ollama (free, slow on an Intel Mac)?
-- [ ] Taxonomy: confirm the hybrid approach and write the fixed screen-type list.
+- [x] Capture flow: `inspo add` CLI in v1. The watched folder moves to v2 because it can't collect the required note.
+- [x] Tagging model: Claude Haiku. Local Ollama is too slow on an Intel Mac; the `Tagger` interface keeps it swappable.
+- [x] Taxonomy: hybrid. Fixed screen types: onboarding, login, signup, dashboard, settings, profile, checkout, cart, empty-state, pricing, landing-hero, search, list-feed, detail, form, error, notifications, chat, modal-sheet, navigation. Plus free-form tags.
+- [x] Text embeddings: fastembed + bge-small-en-v1.5 instead of sentence-transformers (no PyTorch on the Intel Mac).
+- [x] Image storage: copied into `data/screens/`, not referenced in place.
+- [x] Notes: a column on `screens`, not a separate table.
+- [x] v1 search: vector KNN + SQL filters; no keyword or hybrid search.
 - [ ] Which icon set is the default for new projects?
 
 ## Licensing notes
