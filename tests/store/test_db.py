@@ -1,7 +1,15 @@
 import pytest
 from pydantic import ValidationError
 
-from inspiration_mcp.store.db import Screen, get_screen, init_db, insert_screen
+from inspiration_mcp.store.db import (
+    EMBEDDING_DIM,
+    Screen,
+    get_screen,
+    init_db,
+    insert_screen,
+    insert_vector,
+    knn,
+)
 from inspiration_mcp.taxonomy import Platform, ScreenType
 
 
@@ -69,3 +77,11 @@ def test_delete_cascades_links(conn):
 def test_palette_must_be_hex(bad):
     with pytest.raises(ValidationError):
         make_screen(palette=[bad])
+
+
+def test_knn_orders_by_distance(conn):
+    near = [1.0] + [0.0] * (EMBEDDING_DIM - 1)
+    far = [0.0, 1.0] + [0.0] * (EMBEDDING_DIM - 2)
+    insert_vector(conn, 7, far)
+    insert_vector(conn, 3, near)
+    assert [screen_id for screen_id, _ in knn(conn, near, k=2)] == [3, 7]

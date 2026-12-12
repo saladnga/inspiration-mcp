@@ -5,11 +5,14 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
+import sqlite_vec
 from pydantic import BaseModel
 
 from inspiration_mcp.taxonomy import HexColor, Platform, ScreenType
 
-SCHEMA = """
+EMBEDDING_DIM = 384  # BAAI/bge-small-en-v1.5
+
+SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS screens (
     id INTEGER PRIMARY KEY,
     path TEXT NOT NULL,
@@ -40,6 +43,10 @@ CREATE TABLE IF NOT EXISTS screen_projects (
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     PRIMARY KEY (screen_id, project_id)
 );
+CREATE VIRTUAL TABLE IF NOT EXISTS screen_vectors USING vec0(
+    screen_id INTEGER PRIMARY KEY,
+    embedding float[{EMBEDDING_DIM}] distance_metric=cosine
+);
 """
 
 
@@ -61,6 +68,9 @@ class Screen(BaseModel):
 def init_db(path: Path | str) -> sqlite3.Connection:
     conn = sqlite3.connect(path, isolation_level=None)  # explicit BEGIN below
     conn.execute("PRAGMA foreign_keys = ON")  # per-connection in SQLite
+    conn.enable_load_extension(True)
+    sqlite_vec.load(conn)
+    conn.enable_load_extension(False)
     conn.executescript(SCHEMA)
     return conn
 
@@ -119,3 +129,19 @@ def get_screen(conn: sqlite3.Connection, screen_id: int) -> Screen | None:
         tags=_names(conn, screen_id, "tag"),
         projects=_names(conn, screen_id, "project"),
     )
+
+
+def insert_vector(conn: sqlite3.Connection, screen_id: int, vector: list[float]) -> None:
+    conn.execute(
+        "INSERT INTO screen_vectors (screen_id, embedding) VALUES (?, ?)",
+        (screen_id, sqlite_vec.serialize_float32(vector)),
+    )
+
+
+def knn(conn: sqlite3.Connection, vector: list[float], k: int) -> list[tuple[int, float]]:
+    """Nearest screens by cosine distance, closest first."""
+    return conn.execute(
+        "SELECT screen_id, distance FROM screen_vectors"
+        " WHERE embedding MATCH ? AND k = ? ORDER BY distance",
+        (sqlite_vec.serialize_float32(vector), k),
+    ).fetchall()
