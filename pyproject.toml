@@ -8,6 +8,7 @@ dependencies = [
     "anthropic>=2.20.0",
     "fastembed>=0.7.4",
     "fastmcp>=4.2",
+    "pillow>=11.3.0",
     "pydantic>=2",
     "sqlite-vec>=0.1.9",
 ]

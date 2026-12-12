@@ -1,0 +1,86 @@
+"""Save one screenshot: validate, dedupe, tag, embed, store files and rows."""
+
+import hashlib
+import io
+import sqlite3
+from pathlib import Path
+
+from PIL import Image, UnidentifiedImageError
+
+from inspiration_mcp import DATA_DIR
+from inspiration_mcp.embed import embed_documents
+from inspiration_mcp.store.db import (
+    Screen,
+    find_by_sha256,
+    get_screen,
+    insert_screen,
+    link_project,
+)
+from inspiration_mcp.tagger.base import Tagger
+
+# Formats Claude's vision API accepts, mapped to the stored file extension.
+FORMATS = {"PNG": "png", "JPEG": "jpg", "GIF": "gif", "WEBP": "webp"}
+THUMB_MAX = 768  # longest side, px
+
+
+class IngestError(ValueError):
+    pass
+
+
+def ingest(
+    conn: sqlite3.Connection,
+    path: Path | str,
+    note: str,
+    project: str | None = None,
+    *,
+    tagger: Tagger,
+    data_dir: Path = DATA_DIR,
+) -> Screen:
+    path, note = Path(path), note.strip()
+    if not note:
+        raise IngestError("A note is required: say why you saved this screen.")
+    if not path.is_file():
+        raise IngestError(f"File not found: {path}")
+    data = path.read_bytes()
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            fmt = im.format
+            im.verify()
+    except (UnidentifiedImageError, OSError, SyntaxError) as e:
+        raise IngestError(f"{path} is not an image") from e
+    if fmt not in FORMATS:
+        raise IngestError(f"{fmt} images are not supported; use PNG, JPEG, GIF or WebP.")
+
+    sha256 = hashlib.sha256(data).hexdigest()
+    if (existing := find_by_sha256(conn, sha256)) is not None:
+        if project:
+            link_project(conn, existing, project)
+        return get_screen(conn, existing)
+
+    result = tagger.tag(path)
+    text = "\n".join(
+        [result.description, note, ", ".join(result.components), ", ".join(result.tags)]
+    )
+    vector = embed_documents([text])[0]
+
+    # Files are named by content hash, so a failed insert leaves nothing a retry won't reuse.
+    rel, thumb_rel = (
+        Path("screens", f"{sha256}.{FORMATS[fmt]}"),
+        Path("screens", f"{sha256}.thumb.webp"),
+    )
+    (data_dir / "screens").mkdir(parents=True, exist_ok=True)
+    (data_dir / rel).write_bytes(data)
+    with Image.open(io.BytesIO(data)) as im:
+        im = im.convert("RGBA" if "A" in im.getbands() or "transparency" in im.info else "RGB")
+        im.thumbnail((THUMB_MAX, THUMB_MAX))
+        im.save(data_dir / thumb_rel, "WEBP")
+
+    screen = Screen(
+        path=str(rel),  # relative to data_dir, so moving the repo keeps paths valid
+        thumb_path=str(thumb_rel),
+        sha256=sha256,
+        note=note,
+        **result.model_dump(),
+        projects=[project] if project else [],
+    )
+    return get_screen(conn, insert_screen(conn, screen, vector))
