@@ -8,12 +8,13 @@ os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
 
 from functools import cache  # noqa: E402
-from pathlib import Path  # noqa: E402
 
 from fastembed import TextEmbedding  # noqa: E402
 
+from inspiration_mcp import DATA_DIR  # noqa: E402
+
 MODEL_NAME = "BAAI/bge-small-en-v1.5"
-MODEL_DIR = Path(__file__).resolve().parents[2] / "data" / "models"  # gitignored
+MODEL_DIR = DATA_DIR / "models"
 
 
 @cache

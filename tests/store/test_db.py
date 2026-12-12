@@ -4,11 +4,13 @@ from pydantic import ValidationError
 from inspiration_mcp.store.db import (
     EMBEDDING_DIM,
     Screen,
+    find_by_sha256,
     get_screen,
     init_db,
     insert_screen,
     insert_vector,
     knn,
+    link_project,
 )
 from inspiration_mcp.taxonomy import Platform, ScreenType
 
@@ -23,6 +25,7 @@ def make_screen(**overrides) -> Screen:
         platform=Platform.MOBILE,
         screen_type=ScreenType.LOGIN,
         palette=["#0F172A", "#F8FAFC"],
+        components=["text-field", "button"],
         tags=["minimal", "dark"],
         projects=["inspo"],
     )
@@ -85,3 +88,30 @@ def test_knn_orders_by_distance(conn):
     insert_vector(conn, 7, far)
     insert_vector(conn, 3, near)
     assert [screen_id for screen_id, _ in knn(conn, near, k=2)] == [3, 7]
+
+
+def test_insert_screen_with_vector_is_atomic(conn):
+    vector = [1.0] + [0.0] * (EMBEDDING_DIM - 1)
+    screen_id = insert_screen(conn, make_screen(), vector)
+    assert knn(conn, vector, k=1)[0][0] == screen_id
+    with pytest.raises(Exception, match="UNIQUE"):
+        insert_screen(conn, make_screen(), vector)  # duplicate sha256
+    assert conn.execute("SELECT COUNT(*) FROM screen_vectors").fetchone()[0] == 1
+
+
+def test_find_by_sha256(conn):
+    screen_id = insert_screen(conn, make_screen())
+    assert find_by_sha256(conn, "a" * 64) == screen_id
+    assert find_by_sha256(conn, "b" * 64) is None
+
+
+def test_link_project_is_idempotent(conn):
+    screen_id = insert_screen(conn, make_screen(projects=[]))
+    link_project(conn, screen_id, "alpha")
+    link_project(conn, screen_id, "alpha")
+    assert get_screen(conn, screen_id).projects == ["alpha"]
+
+
+def test_components_round_trip(conn):
+    screen_id = insert_screen(conn, make_screen())
+    assert get_screen(conn, screen_id).components == ["text-field", "button"]

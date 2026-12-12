@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS screens (
     platform TEXT NOT NULL,
     screen_type TEXT NOT NULL,
     palette TEXT NOT NULL,  -- JSON list of hex colors
+    components TEXT NOT NULL,  -- JSON list of UI component names
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS tags (
@@ -60,6 +61,7 @@ class Screen(BaseModel):
     platform: Platform
     screen_type: ScreenType
     palette: list[HexColor]
+    components: list[str] = []
     tags: list[str] = []
     projects: list[str] = []
     created_at: datetime | None = None
@@ -86,12 +88,14 @@ def _link(conn: sqlite3.Connection, screen_id: int, names: list[str], kind: str)
         )
 
 
-def insert_screen(conn: sqlite3.Connection, screen: Screen) -> int:
-    with conn:  # one transaction: screen row and its links together
+def insert_screen(
+    conn: sqlite3.Connection, screen: Screen, vector: list[float] | None = None
+) -> int:
+    with conn:  # one transaction: screen row, its links and its vector together
         conn.execute("BEGIN")
         cur = conn.execute(
             "INSERT INTO screens (path, thumb_path, sha256, note, description, platform,"
-            " screen_type, palette) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            " screen_type, palette, components) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 screen.path,
                 screen.thumb_path,
@@ -101,12 +105,26 @@ def insert_screen(conn: sqlite3.Connection, screen: Screen) -> int:
                 screen.platform,
                 screen.screen_type,
                 json.dumps(screen.palette),
+                json.dumps(screen.components),
             ),
         )
         screen_id = cur.lastrowid
         _link(conn, screen_id, screen.tags, "tag")
         _link(conn, screen_id, screen.projects, "project")
+        if vector is not None:
+            insert_vector(conn, screen_id, vector)
     return screen_id
+
+
+def find_by_sha256(conn: sqlite3.Connection, sha256: str) -> int | None:
+    row = conn.execute("SELECT id FROM screens WHERE sha256 = ?", (sha256,)).fetchone()
+    return row[0] if row else None
+
+
+def link_project(conn: sqlite3.Connection, screen_id: int, project: str) -> None:
+    with conn:
+        conn.execute("BEGIN")
+        _link(conn, screen_id, [project], "project")
 
 
 def _names(conn: sqlite3.Connection, screen_id: int, kind: str) -> list[str]:
@@ -125,7 +143,7 @@ def get_screen(conn: sqlite3.Connection, screen_id: int) -> Screen | None:
     if row is None:
         return None
     return Screen(
-        **(dict(row) | {"palette": json.loads(row["palette"])}),
+        **(dict(row) | {k: json.loads(row[k]) for k in ("palette", "components")}),
         tags=_names(conn, screen_id, "tag"),
         projects=_names(conn, screen_id, "project"),
     )
