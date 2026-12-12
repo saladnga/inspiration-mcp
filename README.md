@@ -20,6 +20,11 @@ Tagging uses Claude Haiku, so saving needs Anthropic credentials (searching does
 ant auth login   # browser sign-in; or set ANTHROPIC_API_KEY
 ```
 
+`ant` here is [Anthropic's CLI](https://github.com/anthropics/anthropic-cli). If your `ant` is Apache Ant
+(`Buildfile: build.xml does not exist!`), install Anthropic's with
+`go install github.com/anthropics/anthropic-cli/v2/cmd/ant@latest` and run it by full path:
+`$(go env GOPATH)/bin/ant auth login`.
+
 Prefer `ant auth login` over exporting `ANTHROPIC_API_KEY` in your shell profile: Claude Code
 reads that variable too and may switch to it for its own requests.
 
