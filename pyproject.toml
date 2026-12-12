@@ -5,6 +5,7 @@ description = "Personal design reference MCP server"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "anthropic>=2.20.0",
     "fastmcp>=4.2",
     "pydantic>=2",
 ]
