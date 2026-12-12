@@ -5,7 +5,8 @@ from inspiration_mcp.taxonomy import Platform, ScreenType
 
 SPEC_SCREEN_TYPES = (
     "onboarding login signup dashboard settings profile checkout cart empty-state pricing "
-    "landing-hero search list-feed detail form error notifications chat modal-sheet navigation"
+    "landing-hero search list-feed detail form error notifications chat modal-sheet navigation "
+    "case-study portfolio-grid about footer section menu-overlay"
 ).split()
 
 
