@@ -1,0 +1,71 @@
+import pytest
+from pydantic import ValidationError
+
+from inspiration_mcp.store.db import Screen, get_screen, init_db, insert_screen
+from inspiration_mcp.taxonomy import Platform, ScreenType
+
+
+def make_screen(**overrides) -> Screen:
+    fields = dict(
+        path="data/screens/1.png",
+        thumb_path="data/screens/1.thumb.png",
+        sha256="a" * 64,
+        note="clean two-step login",
+        description="Login screen with email and password fields",
+        platform=Platform.MOBILE,
+        screen_type=ScreenType.LOGIN,
+        palette=["#0F172A", "#F8FAFC"],
+        tags=["minimal", "dark"],
+        projects=["inspo"],
+    )
+    return Screen(**(fields | overrides))
+
+
+@pytest.fixture
+def conn(tmp_path):
+    return init_db(tmp_path / "inspo.db")
+
+
+def test_round_trip(conn):
+    screen_id = insert_screen(conn, make_screen())
+    got = get_screen(conn, screen_id)
+    assert got.id == screen_id
+    assert got.created_at is not None
+    assert got.model_dump(exclude={"id", "created_at"}) == make_screen().model_dump(
+        exclude={"id", "created_at"}
+    )
+
+
+def test_ids_are_integers(conn):
+    first = insert_screen(conn, make_screen())
+    second = insert_screen(conn, make_screen(sha256="b" * 64))
+    assert (first, second) == (1, 2)
+
+
+def test_get_missing_returns_none(conn):
+    assert get_screen(conn, 999) is None
+
+
+def test_init_db_twice_is_harmless(tmp_path):
+    db = tmp_path / "inspo.db"
+    screen_id = insert_screen(init_db(db), make_screen())
+    assert get_screen(init_db(db), screen_id) is not None
+
+
+def test_duplicate_sha256_rejected(conn):
+    insert_screen(conn, make_screen())
+    with pytest.raises(Exception, match="UNIQUE"):
+        insert_screen(conn, make_screen())
+
+
+def test_delete_cascades_links(conn):
+    screen_id = insert_screen(conn, make_screen())
+    conn.execute("DELETE FROM screens WHERE id = ?", (screen_id,))
+    for table in ("screen_tags", "screen_projects"):
+        assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("bad", ["0F172A", "#FFF", "#GGGGGG", "red"])
+def test_palette_must_be_hex(bad):
+    with pytest.raises(ValidationError):
+        make_screen(palette=[bad])
