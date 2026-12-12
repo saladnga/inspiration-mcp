@@ -1,6 +1,11 @@
-"""Fixed taxonomy for screens (docs/SPEC.md, Open decisions). Free-form tags live elsewhere."""
+"""Shared screen vocabulary: fixed taxonomy (docs/SPEC.md, Open decisions) and color format."""
 
 from enum import StrEnum
+from typing import Annotated
+
+from pydantic import StringConstraints
+
+HexColor = Annotated[str, StringConstraints(pattern=r"^#[0-9A-Fa-f]{6}$")]
 
 
 class Platform(StrEnum):

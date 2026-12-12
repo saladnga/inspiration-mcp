@@ -4,13 +4,10 @@ import json
 import sqlite3
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated
 
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel
 
-from inspiration_mcp.taxonomy import Platform, ScreenType
-
-HexColor = Annotated[str, StringConstraints(pattern=r"^#[0-9A-Fa-f]{6}$")]
+from inspiration_mcp.taxonomy import HexColor, Platform, ScreenType
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS screens (
