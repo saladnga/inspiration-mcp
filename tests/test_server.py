@@ -12,6 +12,7 @@ from inspiration_mcp.ingest.pipeline import ingest
 from inspiration_mcp.server import mcp
 from inspiration_mcp.store.db import init_db
 from inspiration_mcp.tagger.base import TagResult
+from inspiration_mcp.tagger.claude import TaggerError
 from inspiration_mcp.tagger.fake import FakeTagger
 
 
@@ -91,3 +92,58 @@ def test_search_screens_respects_limit(library):
 def test_search_screens_empty_library(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "DATA_DIR", tmp_path / "empty")
     assert call("search_screens", query="anything").structured_content["result"] == []
+
+
+@pytest.fixture
+def empty_library(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(server, "make_tagger", FakeTagger)
+    return tmp_path / "data"
+
+
+def test_add_screen_returns_id_and_tags_and_is_searchable(empty_library, tmp_path):
+    path = tmp_path / "shot.png"
+    Image.new("RGB", (400, 800), "#4F46E5").save(path)
+    added = call("add_screen", image_path=str(path), note="clean login", project="inspo")
+    added = added.structured_content
+    assert added["id"] == 1
+    assert added["screen_type"] == "login" and added["tags"] == ["minimal"]
+    assert added["projects"] == ["inspo"]
+    hits = call("search_screens", query="login").structured_content["result"]
+    assert [h["id"] for h in hits] == [1]
+
+
+@pytest.mark.parametrize(
+    "args, message",
+    [
+        ({"image_path": "/nope/missing.png", "note": "x"}, "not found"),
+        ({"image_path": __file__, "note": "x"}, "not an image"),
+        ({"image_path": "/nope/missing.png", "note": "  "}, "note"),
+    ],
+)
+def test_add_screen_bad_input_is_a_tool_error(empty_library, args, message):
+    async def run():
+        async with Client(mcp) as client:
+            return await client.call_tool("add_screen", args, raise_on_error=False)
+
+    result = asyncio.run(run())
+    assert result.is_error
+    assert message in result.content[0].text
+
+
+def test_add_screen_missing_credentials_is_a_tool_error(empty_library, monkeypatch, tmp_path):
+    def no_credentials():
+        raise TaggerError("No Anthropic credentials: set ANTHROPIC_API_KEY")
+
+    monkeypatch.setattr(server, "make_tagger", no_credentials)
+    path = tmp_path / "shot.png"
+    Image.new("RGB", (400, 800)).save(path)
+
+    async def run():
+        async with Client(mcp) as client:
+            return await client.call_tool(
+                "add_screen", {"image_path": str(path), "note": "x"}, raise_on_error=False
+            )
+
+    result = asyncio.run(run())
+    assert result.is_error and "ANTHROPIC_API_KEY" in result.content[0].text

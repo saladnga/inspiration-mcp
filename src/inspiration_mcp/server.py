@@ -2,18 +2,23 @@ import logging
 import sys
 from typing import Annotated
 
+import anthropic
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
 from pydantic import BaseModel, Field
 
 from inspiration_mcp import DATA_DIR, DB_NAME
 from inspiration_mcp.embed import embed_query
+from inspiration_mcp.ingest.pipeline import IngestError, ingest
 from inspiration_mcp.store import db
-from inspiration_mcp.taxonomy import Platform, ScreenType
+from inspiration_mcp.tagger.claude import ClaudeTagger, TaggerError
+from inspiration_mcp.taxonomy import HexColor, Platform, ScreenType
 
 # stdout carries JSON-RPC; logs must go to stderr.
 logging.basicConfig(stream=sys.stderr, level=logging.INFO)
 
 mcp = FastMCP("inspiration-mcp")
+make_tagger = ClaudeTagger  # swapped for FakeTagger in tests
 
 
 class ScreenHit(BaseModel):
@@ -61,3 +66,33 @@ def search_screens(
             )
         )
     return hits
+
+
+class AddedScreen(BaseModel):
+    id: int
+    platform: Platform
+    screen_type: ScreenType
+    description: str
+    tags: list[str]
+    components: list[str]
+    palette: list[HexColor]
+    projects: list[str]
+
+
+@mcp.tool
+def add_screen(
+    image_path: Annotated[str, Field(description="Absolute path to a PNG, JPEG, GIF or WebP.")],
+    note: Annotated[str, Field(description="Why this screen is worth keeping (required).")],
+    project: str | None = None,
+) -> AddedScreen:
+    """Save a UI screenshot to the reference library; it is tagged automatically.
+
+    Re-adding an image that is already saved returns the existing screen.
+    """
+    try:
+        screen = ingest(
+            _connect(), image_path, note, project, tagger=make_tagger(), data_dir=DATA_DIR
+        )
+    except (IngestError, TaggerError, anthropic.APIError) as e:
+        raise ToolError(str(e)) from e
+    return AddedScreen(**screen.model_dump())
