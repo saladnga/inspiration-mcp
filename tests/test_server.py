@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import io
 import subprocess
 import sys
 from pathlib import Path
@@ -147,3 +149,30 @@ def test_add_screen_missing_credentials_is_a_tool_error(empty_library, monkeypat
 
     result = asyncio.run(run())
     assert result.is_error and "ANTHROPIC_API_KEY" in result.content[0].text
+
+
+def test_get_screen_returns_thumbnail_image_and_details(library):
+    result = call("get_screen", screen_id=1)
+    image, *_ = result.content
+    assert image.type == "image" and image.mime_type == "image/webp"
+    with Image.open(io.BytesIO(base64.b64decode(image.data))) as im:
+        assert im.format == "WEBP" and max(im.size) <= 768
+    details = result.structured_content
+    assert details["id"] == 1 and details["note"] == "note 0"
+    assert details["palette"] == ["#111111"] and details["projects"] == ["alpha"]
+    assert Path(details["path"]).is_absolute() and Path(details["path"]).exists()
+
+
+def test_get_screen_unknown_id_is_a_tool_error(library):
+    async def run():
+        async with Client(mcp) as client:
+            return await client.call_tool("get_screen", {"screen_id": 999}, raise_on_error=False)
+
+    result = asyncio.run(run())
+    assert result.is_error and "999" in result.content[0].text
+
+
+def test_tools_share_screen_fields(library):
+    hit = call("search_screens", query="login").structured_content["result"][0]
+    details = call("get_screen", screen_id=hit["id"]).structured_content
+    assert hit.keys() - {"score"} == details.keys()

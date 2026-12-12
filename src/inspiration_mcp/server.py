@@ -5,6 +5,8 @@ from typing import Annotated
 import anthropic
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
+from fastmcp.tools.base import ToolResult
+from fastmcp.utilities.types import Image
 from pydantic import BaseModel, Field
 
 from inspiration_mcp import DATA_DIR, DB_NAME
@@ -21,17 +23,26 @@ mcp = FastMCP("inspiration-mcp")
 make_tagger = ClaudeTagger  # swapped for FakeTagger in tests
 
 
-class ScreenHit(BaseModel):
+class ScreenDetails(BaseModel):
     id: int
     path: str = Field(description="Absolute path to the full-size screenshot.")
-    score: float = Field(description="Similarity to the query, 0 to 1; higher is closer.")
     platform: Platform
     screen_type: ScreenType
     description: str
     note: str = Field(description="Why the owner saved this screen.")
     tags: list[str]
     components: list[str]
+    palette: list[HexColor]
     projects: list[str]
+
+
+class ScreenHit(ScreenDetails):
+    score: float = Field(description="Similarity to the query, 0 to 1; higher is closer.")
+
+
+def _details(screen: db.Screen, **extra) -> dict:
+    fields = screen.model_dump(exclude={"thumb_path", "sha256", "created_at"})
+    return fields | {"path": str(DATA_DIR / screen.path)} | extra
 
 
 def _connect():
@@ -53,30 +64,28 @@ def search_screens(
     Use get_screen with an id to see the image.
     """
     conn = _connect()
-    hits = []
-    for screen_id, distance in db.search(
-        conn, embed_query(query), platform, screen_type, project, limit
-    ):
-        screen = db.get_screen(conn, screen_id)
-        hits.append(
-            ScreenHit(
-                **screen.model_dump(exclude={"path", "thumb_path", "sha256", "palette"}),
-                path=str(DATA_DIR / screen.path),
-                score=round(1 - distance, 3),
-            )
+    return [
+        ScreenHit(**_details(db.get_screen(conn, screen_id), score=round(1 - distance, 3)))
+        for screen_id, distance in db.search(
+            conn, embed_query(query), platform, screen_type, project, limit
         )
-    return hits
+    ]
 
 
-class AddedScreen(BaseModel):
-    id: int
-    platform: Platform
-    screen_type: ScreenType
-    description: str
-    tags: list[str]
-    components: list[str]
-    palette: list[HexColor]
-    projects: list[str]
+@mcp.tool
+def get_screen(screen_id: int) -> ToolResult:
+    """Show one saved screen: its thumbnail image plus tags, note and palette."""
+    screen = db.get_screen(_connect(), screen_id)
+    if screen is None:
+        raise ToolError(f"No screen with id {screen_id}.")
+    details = ScreenDetails(**_details(screen))
+    return ToolResult(
+        content=[
+            Image(path=DATA_DIR / screen.thumb_path).to_image_content(),
+            details.model_dump_json(),
+        ],
+        structured_content=details.model_dump(mode="json"),
+    )
 
 
 @mcp.tool
@@ -84,7 +93,7 @@ def add_screen(
     image_path: Annotated[str, Field(description="Absolute path to a PNG, JPEG, GIF or WebP.")],
     note: Annotated[str, Field(description="Why this screen is worth keeping (required).")],
     project: str | None = None,
-) -> AddedScreen:
+) -> ScreenDetails:
     """Save a UI screenshot to the reference library; it is tagged automatically.
 
     Re-adding an image that is already saved returns the existing screen.
@@ -95,4 +104,4 @@ def add_screen(
         )
     except (IngestError, TaggerError, anthropic.APIError) as e:
         raise ToolError(str(e)) from e
-    return AddedScreen(**screen.model_dump())
+    return ScreenDetails(**_details(screen))
