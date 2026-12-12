@@ -1,0 +1,77 @@
+from pathlib import Path
+
+import pytest
+from PIL import Image
+from typer.testing import CliRunner
+
+from inspiration_mcp import cli
+from inspiration_mcp.store.db import get_screen, init_db
+from inspiration_mcp.tagger.claude import TaggerError
+from inspiration_mcp.tagger.fake import FakeTagger
+
+runner = CliRunner()
+
+
+@pytest.fixture
+def data_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(cli, "make_tagger", FakeTagger)
+    return tmp_path / "data"
+
+
+def image(path: Path, size=(400, 800)) -> str:
+    Image.new("RGB", size, "#4F46E5").save(path)
+    return str(path)
+
+
+def add(*args):
+    return runner.invoke(cli.app, ["add", *args])
+
+
+def test_add_prints_id_and_tags_and_stores(data_dir, tmp_path):
+    result = add(image(tmp_path / "a.png"), "--note", "clean login", "--project", "inspo")
+    assert result.exit_code == 0, result.output
+    assert "#1" in result.stdout and "login" in result.stdout and "minimal" in result.stdout
+    screen = get_screen(init_db(data_dir / cli.DB_NAME), 1)
+    assert screen.note == "clean login" and screen.projects == ["inspo"]
+
+
+def test_add_several_paths(data_dir, tmp_path):
+    a, b = image(tmp_path / "a.png"), image(tmp_path / "b.png", size=(500, 900))
+    result = add(a, b, "--note", "onboarding flow")
+    assert result.exit_code == 0, result.output
+    assert "#1" in result.stdout and "#2" in result.stdout
+
+
+def test_missing_file_exits_non_zero_but_saves_the_rest(data_dir, tmp_path):
+    good = image(tmp_path / "a.png")
+    result = add(str(tmp_path / "nope.png"), good, "--note", "x")
+    assert result.exit_code == 1
+    assert "not found" in result.stderr
+    assert "#1" in result.stdout
+
+
+def test_note_is_required(data_dir, tmp_path):
+    assert add(image(tmp_path / "a.png")).exit_code != 0
+
+
+def test_tall_image_warns_but_saves(data_dir, tmp_path):
+    result = add(image(tmp_path / "page.png", size=(1440, 6000)), "--note", "long page")
+    assert result.exit_code == 0
+    assert "sections" in result.stderr
+    assert "#1" in result.stdout
+
+
+def test_normal_image_has_no_warning(data_dir, tmp_path):
+    assert add(image(tmp_path / "a.png", size=(400, 1200)), "--note", "x").stderr == ""
+
+
+def test_tagger_setup_error_is_clean(data_dir, tmp_path, monkeypatch):
+    def no_credentials():
+        raise TaggerError("No Anthropic credentials: set ANTHROPIC_API_KEY")
+
+    monkeypatch.setattr(cli, "make_tagger", no_credentials)
+    result = add(image(tmp_path / "a.png"), "--note", "x")
+    assert result.exit_code == 1
+    assert "ANTHROPIC_API_KEY" in result.stderr
+    assert "Traceback" not in result.output
