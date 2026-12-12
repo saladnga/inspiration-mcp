@@ -16,7 +16,7 @@ docs/                  SPEC.md
 uv sync                                              # install
 uv run pytest                                        # tests
 uv run ruff check . && uv run ruff format --check .  # lint
-uv run fastmcp dev src/inspiration_mcp/server.py     # server + MCP Inspector
+uv run fastmcp dev inspector src/inspiration_mcp/server.py  # server + MCP Inspector
 uv run fastmcp run src/inspiration_mcp/server.py     # run over stdio
 
 ## Stack
