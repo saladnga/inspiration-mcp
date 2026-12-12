@@ -7,12 +7,11 @@ import anthropic
 import typer
 from PIL import Image
 
-from inspiration_mcp import DATA_DIR
+from inspiration_mcp import DATA_DIR, DB_NAME
 from inspiration_mcp.ingest.pipeline import IngestError, ingest
 from inspiration_mcp.store.db import init_db
 from inspiration_mcp.tagger.claude import ClaudeTagger, TaggerError
 
-DB_NAME = "inspo.db"
 TALL_RATIO = 3  # height / width above which the 768px thumbnail crushes the image
 make_tagger = ClaudeTagger  # swapped for FakeTagger in tests
 
