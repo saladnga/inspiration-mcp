@@ -11,7 +11,11 @@ dependencies = [
     "pillow>=11.3.0",
     "pydantic>=2",
     "sqlite-vec>=0.1.9",
+    "typer>=0.29.3",
 ]
+
+[project.scripts]
+inspo = "inspiration_mcp.cli:app"
 
 [dependency-groups]
 dev = [
