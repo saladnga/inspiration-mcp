@@ -1,15 +1,18 @@
 """Tagger backed by Claude Haiku vision with structured output."""
 
 import base64
+import io
 import mimetypes
 from pathlib import Path
 
 import anthropic
+from PIL import Image
 
 from inspiration_mcp.tagger.base import TagResult
 
 MODEL = "claude-haiku-5-5"
 SUPPORTED_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
+MAX_SIDE = 1568  # Claude downsizes larger images anyway; also keeps us under the 10 MB limit
 
 PROMPT = """This is a UI screenshot saved as a design reference. Tag it:
 - description: one or two sentences on what the screen shows and how it is laid out.
@@ -24,6 +27,17 @@ PROMPT = """This is a UI screenshot saved as a design reference. Tag it:
 
 class TaggerError(Exception):
     pass
+
+
+def _encode_png(path: Path) -> str:
+    """Base64 PNG, shrunk to MAX_SIDE on the longest side (never upscaled)."""
+    with Image.open(path) as im:
+        if im.mode not in ("RGB", "RGBA", "L", "LA", "P"):
+            im = im.convert("RGB")  # e.g. CMYK JPEG, which PNG can't hold
+        im.thumbnail((MAX_SIDE, MAX_SIDE))
+        buffer = io.BytesIO()
+        im.save(buffer, "PNG")
+    return base64.standard_b64encode(buffer.getvalue()).decode()
 
 
 class ClaudeTagger:
@@ -41,7 +55,7 @@ class ClaudeTagger:
         media_type, _ = mimetypes.guess_type(image_path)
         if media_type not in SUPPORTED_TYPES:
             raise TaggerError(f"Unsupported image type {media_type!r} for {image_path}")
-        data = base64.standard_b64encode(Path(image_path).read_bytes()).decode()
+        data = _encode_png(Path(image_path))
         response = self.client.messages.parse(
             model=MODEL,
             max_tokens=4096,
@@ -53,7 +67,7 @@ class ClaudeTagger:
                     "content": [
                         {
                             "type": "image",
-                            "source": {"type": "base64", "media_type": media_type, "data": data},
+                            "source": {"type": "base64", "media_type": "image/png", "data": data},
                         },
                         {"type": "text", "text": PROMPT},
                     ],

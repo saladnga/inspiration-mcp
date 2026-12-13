@@ -1,12 +1,14 @@
 import base64
+import io
 import os
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 
 from inspiration_mcp.tagger.base import Tagger, TagResult
-from inspiration_mcp.tagger.claude import MODEL, ClaudeTagger, TaggerError
+from inspiration_mcp.tagger.claude import MAX_SIDE, MODEL, ClaudeTagger, TaggerError
 
 LOGIN_PNG = Path(__file__).parents[1] / "fixtures" / "login.png"
 RESULT = TagResult(
@@ -43,9 +45,25 @@ def test_sends_image_and_parses_result():
     (call,) = messages.calls
     assert call["model"] == MODEL == "claude-haiku-5-5"
     assert call["output_format"] is TagResult
-    image = call["messages"][0]["content"][0]
-    assert image["source"]["media_type"] == "image/png"
-    assert base64.standard_b64decode(image["source"]["data"]) == LOGIN_PNG.read_bytes()
+    assert sent_image(call).size == Image.open(LOGIN_PNG).size  # small: not upscaled
+
+
+def sent_image(call) -> Image.Image:
+    source = call["messages"][0]["content"][0]["source"]
+    assert source["media_type"] == "image/png"
+    return Image.open(io.BytesIO(base64.standard_b64decode(source["data"])))
+
+
+def test_large_screenshot_is_downscaled_under_api_limit(tmp_path):
+    # Noise compresses badly: this PNG is well over the API's 10 MB base64 limit.
+    big = tmp_path / "retina.png"
+    Image.frombytes("RGB", (3584, 1962), os.urandom(3584 * 1962 * 3)).save(big)
+    assert big.stat().st_size * 4 / 3 > 10 * 1024 * 1024
+    tagger, messages = tagger_returning()
+    tagger.tag(big)
+    (call,) = messages.calls
+    assert max(sent_image(call).size) == MAX_SIDE
+    assert len(call["messages"][0]["content"][0]["source"]["data"]) < 10 * 1024 * 1024
 
 
 @pytest.mark.parametrize("stop_reason", ["refusal", "max_tokens"])
