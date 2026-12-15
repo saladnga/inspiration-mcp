@@ -12,6 +12,8 @@ from inspiration_mcp.store.db import (
     insert_vector,
     knn,
     link_project,
+    list_screens,
+    project_counts,
     search,
     update_screen,
 )
@@ -177,3 +179,17 @@ def test_delete_screen_removes_row_vector_and_links(conn):
     assert get_screen(conn, screen_id) is None
     for table in ("screen_vectors", "screen_tags", "screen_projects"):
         assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+
+
+def test_list_screens_newest_first_with_filters(conn):
+    a = insert_screen(conn, make_screen(sha256="a", projects=["p1"]))
+    b = insert_screen(conn, make_screen(sha256="b", screen_type=ScreenType.PRICING))
+    assert list_screens(conn) == [b, a]
+    assert list_screens(conn, project="p1") == [a]
+    assert list_screens(conn, screen_type=ScreenType.PRICING) == [b]
+
+
+def test_project_counts(conn):
+    insert_screen(conn, make_screen(sha256="a", projects=["p1", "p2"]))
+    insert_screen(conn, make_screen(sha256="b", projects=["p1"]))
+    assert project_counts(conn) == [("p1", 2), ("p2", 1)]

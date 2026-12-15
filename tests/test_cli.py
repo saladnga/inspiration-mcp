@@ -145,3 +145,27 @@ def test_remove_yes_skips_prompt(data_dir, tmp_path):
 def test_remove_unknown_id_fails(data_dir):
     result = runner.invoke(cli.app, ["remove", "9", "--yes"])
     assert result.exit_code == 1 and "9" in result.stderr
+
+
+def test_list_newest_first_with_projects(data_dir, tmp_path):
+    add(image(tmp_path / "a.png"), "--note", "first one", "--project", "site")
+    add(image(tmp_path / "b.png", size=(500, 900)), "--note", "second one")
+    result = runner.invoke(cli.app, ["list"])
+    assert result.exit_code == 0, result.output
+    lines = result.stdout.splitlines()
+    assert lines[0].startswith("#2") and "second one" in lines[0]
+    assert lines[1].startswith("#1") and "mobile/login" in lines[1]
+    assert "site (1)" in result.stdout
+
+
+def test_list_filters(data_dir, tmp_path):
+    add(image(tmp_path / "a.png"), "--note", "first one", "--project", "site")
+    add(image(tmp_path / "b.png", size=(500, 900)), "--note", "second one")
+    out = runner.invoke(cli.app, ["list", "--project", "site"]).stdout
+    assert "first one" in out and "second one" not in out
+    assert "#" not in runner.invoke(cli.app, ["list", "--type", "pricing"]).stdout
+
+
+def test_list_empty_library_hints(data_dir):
+    result = runner.invoke(cli.app, ["list"])
+    assert result.exit_code == 0 and "inspo add" in result.stdout

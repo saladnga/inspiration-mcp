@@ -10,7 +10,14 @@ from PIL import Image
 from inspiration_mcp import DATA_DIR, DB_NAME
 from inspiration_mcp.embed import embed_documents
 from inspiration_mcp.ingest.pipeline import IngestError, ingest, search_text
-from inspiration_mcp.store.db import delete_screen, get_screen, init_db, update_screen
+from inspiration_mcp.store.db import (
+    delete_screen,
+    get_screen,
+    init_db,
+    list_screens,
+    project_counts,
+    update_screen,
+)
 from inspiration_mcp.tagger.claude import ClaudeTagger, TaggerError
 from inspiration_mcp.taxonomy import ScreenType
 
@@ -121,3 +128,24 @@ def remove(
     for rel in (screen.path, screen.thumb_path):
         (DATA_DIR / rel).unlink(missing_ok=True)
     typer.echo(f"removed #{screen_id}")
+
+
+@app.command("list")
+def list_(
+    project: Annotated[str | None, typer.Option(help="Only screens in this project.")] = None,
+    screen_type: Annotated[
+        ScreenType | None, typer.Option("--type", help="Only screens of this type.")
+    ] = None,
+) -> None:
+    """Show saved screens, newest first, with their ids."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    conn = init_db(DATA_DIR / DB_NAME)
+    ids = list_screens(conn, project, screen_type)
+    if not ids and project is None and screen_type is None:
+        typer.echo('The library is empty. Save a screenshot with: inspo add <file> --note "..."')
+        return
+    for screen_id in ids:
+        s = get_screen(conn, screen_id)
+        typer.echo(f"#{s.id:<4} {s.platform}/{s.screen_type:<15} {s.note[:80]}")
+    if projects := project_counts(conn):
+        typer.echo("\nprojects: " + ", ".join(f"{name} ({n})" for name, n in projects))
