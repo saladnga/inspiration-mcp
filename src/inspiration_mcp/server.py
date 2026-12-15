@@ -14,7 +14,7 @@ from inspiration_mcp.embed import embed_query
 from inspiration_mcp.ingest.pipeline import IngestError, ingest
 from inspiration_mcp.store import db
 from inspiration_mcp.tagger.claude import ClaudeTagger, TaggerError
-from inspiration_mcp.taxonomy import HexColor, Platform, ScreenType
+from inspiration_mcp.taxonomy import HexColor, Platform, ScreenType, describe_types
 
 # stdout carries JSON-RPC; logs must go to stderr.
 logging.basicConfig(stream=sys.stderr, level=logging.INFO)
@@ -50,14 +50,19 @@ def _details(screen: db.Screen, **extra) -> dict:
 
 def _connect():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    return db.init_db(DATA_DIR / DB_NAME)
+    try:
+        return db.init_db(DATA_DIR / DB_NAME)
+    except db.LibraryError as e:
+        raise ToolError(str(e)) from e
 
 
 @mcp.tool
 def search_screens(
     query: Annotated[str, Field(description="Describe the screen you're looking for.")],
     platform: Platform | None = None,
-    screen_type: ScreenType | None = None,
+    screen_type: Annotated[
+        ScreenType | None, Field(description="Only this type of screen:\n" + describe_types())
+    ] = None,
     project: str | None = None,
     limit: Annotated[int, Field(ge=1, le=20)] = 5,
 ) -> list[ScreenHit]:

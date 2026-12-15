@@ -11,6 +11,7 @@ from inspiration_mcp import DATA_DIR, DB_NAME
 from inspiration_mcp.embed import embed_documents
 from inspiration_mcp.ingest.pipeline import IngestError, ingest, search_text
 from inspiration_mcp.store.db import (
+    LibraryError,
     delete_screen,
     get_screen,
     init_db,
@@ -30,6 +31,15 @@ app = typer.Typer(no_args_is_help=True, add_completion=False)
 @app.callback()
 def main() -> None:
     """Personal design reference library."""
+
+
+def _db():
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        return init_db(DATA_DIR / DB_NAME)
+    except LibraryError as e:
+        typer.echo(f"error: {e}", err=True)
+        raise typer.Exit(1) from None
 
 
 def _too_tall(path: Path) -> bool:
@@ -59,8 +69,7 @@ def add(
         )
     if model := getattr(tagger, "model", None):
         typer.echo(f"tagging with {model}", err=True)
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    conn = init_db(DATA_DIR / DB_NAME)
+    conn = _db()
     failed = False
     for path in paths:
         if _too_tall(path):
@@ -89,8 +98,7 @@ def _fail(message: str) -> None:
 
 
 def _open_screen(screen_id: int):
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    conn = init_db(DATA_DIR / DB_NAME)
+    conn = _db()
     screen = get_screen(conn, screen_id)
     if screen is None:
         _fail(f"no screen with id {screen_id}")
@@ -145,8 +153,7 @@ def list_(
     ] = None,
 ) -> None:
     """Show saved screens, newest first, with their ids."""
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    conn = init_db(DATA_DIR / DB_NAME)
+    conn = _db()
     projects = project_counts(conn)
     if project is not None and project not in (names := [name for name, _ in projects]):
         _fail(f"no project named {project!r}; existing: {', '.join(names) or 'none yet'}")
@@ -159,3 +166,7 @@ def list_(
         typer.echo(f"#{s.id:<4} {s.platform}/{s.screen_type:<15} {s.note[:80]}")
     if projects:
         typer.echo("\nprojects: " + ", ".join(f"{name} ({n})" for name, n in projects))
+
+
+if __name__ == "__main__":
+    app()

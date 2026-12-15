@@ -10,17 +10,17 @@ import anthropic
 from PIL import Image
 
 from inspiration_mcp.tagger.base import TagResult
+from inspiration_mcp.taxonomy import describe_types
 
 MODEL = "claude-haiku-5-5"  # default; INSPO_TAGGER_MODEL overrides
 SUPPORTED_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 MAX_SIDE = 1568  # Claude downsizes larger images anyway; also keeps us under the 10 MB limit
 
-PROMPT = """This is a UI screenshot saved as a design reference. Tag it:
+PROMPT = f"""This is a UI screenshot saved as a design reference. Tag it:
 - description: one or two sentences on what the screen shows and how it is laid out.
 - platform: mobile or web.
-- screen_type: the single closest type from the allowed list. For web pages, use
-  section for a single content or feature block of a longer page, and menu-overlay
-  for a full-screen navigation menu.
+- screen_type: the single closest type from this list:
+{describe_types()}
 - components: visible UI components, lowercase-hyphenated (e.g. text-field, tab-bar).
 - palette: 3 to 6 dominant colors as #RRGGBB.
 - tags: a few free-form style descriptors (e.g. minimal, dark, playful)."""
