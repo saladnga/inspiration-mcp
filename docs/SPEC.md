@@ -1,5 +1,7 @@
 # Inspiration MCP — Design Spec
 
+> The original design doc and build log, written by the project's author for their own copy. "I" and "my" below mean the author. You don't need it to use inspo: start with the [README](../README.md).
+
 ## Goal and principles
 
 A personal, Mobbin-like design reference MCP that knows my taste and my projects, so any agent can design from references I chose. It covers mobile and web, serves every future project, and doubles as a portfolio piece.
@@ -121,6 +123,8 @@ Goal: save a screenshot in under 5 seconds and find it again by describing it.
 - [ ] Register with `--scope user`; try it from Claude Code.
 
 **Exit gate:** used it on one real UI task, and at least 7 of the 10 test queries return a useful screen in the top 5.
+
+**Result (2026-12-14): passed.** 9 of 10 test queries had a useful screen in the top 5, on a 21-screen library judged by the author. Caveat: with 21 screens, the top 5 is a quarter of the library, so the gate is weak evidence. An agent then redesigned the author's portfolio hero from the saved references, searching on its own and using the notes. Also built beyond the v1 plan: `inspo note` / `inspo remove`. A note-only vector was tried and not merged (no measurable gain; see issue #39).
 
 ### v2 — Motion, recipes and assets (about 4–6 weeks)
 
