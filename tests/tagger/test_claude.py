@@ -99,3 +99,39 @@ def test_prompt_explains_web_section_types():
     from inspiration_mcp.tagger.claude import PROMPT
 
     assert "section" in PROMPT and "menu-overlay" in PROMPT
+
+
+def test_model_comes_from_env(monkeypatch):
+    monkeypatch.setenv("INSPO_TAGGER_MODEL", "claude-sonnet-5-5")
+    tagger, messages = tagger_returning()
+    tagger.tag(LOGIN_PNG)
+    assert tagger.model == messages.calls[0]["model"] == "claude-sonnet-5-5"
+
+
+def test_unknown_model_is_a_clear_tagger_error(monkeypatch):
+    import anthropic
+    import httpx
+
+    monkeypatch.setenv("INSPO_TAGGER_MODEL", "claude-nope")
+    request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+
+    class Missing:
+        def parse(self, **kwargs):
+            raise anthropic.NotFoundError(
+                "model: claude-nope", response=httpx.Response(404, request=request), body=None
+            )
+
+    tagger = ClaudeTagger(client=SimpleNamespace(messages=Missing()))
+    with pytest.raises(TaggerError, match="claude-nope.*INSPO_TAGGER_MODEL"):
+        tagger.tag(LOGIN_PNG)
+
+
+def test_missing_credentials_suggests_free_mode(monkeypatch):
+    import anthropic
+
+    def no_creds(*a, **k):
+        raise anthropic.CredentialsError("no credentials")
+
+    monkeypatch.setattr(anthropic, "Anthropic", no_creds)
+    with pytest.raises(TaggerError, match="--no-tag"):
+        ClaudeTagger()

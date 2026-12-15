@@ -1,6 +1,7 @@
 """Text embeddings via fastembed (ONNX, CPU). The model loads lazily on first use."""
 
 import os
+import sys
 
 # Must be set before huggingface_hub is imported (via fastembed): no telemetry in the
 # user agent, and never send a stored HF token when downloading the public model.
@@ -19,6 +20,9 @@ MODEL_DIR = DATA_DIR / "models"
 
 @cache
 def _model() -> TextEmbedding:
+    if not MODEL_DIR.exists() or not any(MODEL_DIR.iterdir()):
+        # stderr only: in the MCP server, stdout is the JSON-RPC channel.
+        print("downloading embedding model (~64 MB, once)...", file=sys.stderr, flush=True)
     return TextEmbedding(MODEL_NAME, cache_dir=str(MODEL_DIR))
 
 

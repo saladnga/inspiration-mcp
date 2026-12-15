@@ -51,6 +51,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS screen_vectors USING vec0(
 """
 
 
+class LibraryError(RuntimeError):
+    """The library can't be opened as is; the message says how to fix it."""
+
+
 class Screen(BaseModel):
     id: int | None = None
     path: str
@@ -70,11 +74,33 @@ class Screen(BaseModel):
 def init_db(path: Path | str) -> sqlite3.Connection:
     conn = sqlite3.connect(path, isolation_level=None)  # explicit BEGIN below
     conn.execute("PRAGMA foreign_keys = ON")  # per-connection in SQLite
+    if not hasattr(conn, "enable_load_extension"):
+        raise LibraryError(
+            "This Python was built without SQLite extension support, which sqlite-vec needs."
+            " Run inspo through uv (`uv run inspo ...`), which uses a Python that has it."
+        )
     conn.enable_load_extension(True)
     sqlite_vec.load(conn)
     conn.enable_load_extension(False)
     conn.executescript(SCHEMA)
+    _check_types(conn)
     return conn
+
+
+def _check_types(conn: sqlite3.Connection) -> None:
+    """Fail clearly if saved screens use a type that is no longer defined."""
+    known = [t.value for t in ScreenType]
+    unknown = conn.execute(
+        f"SELECT screen_type, COUNT(*) FROM screens"
+        f" WHERE screen_type NOT IN ({', '.join('?' * len(known))}) GROUP BY screen_type",
+        known,
+    ).fetchall()
+    if unknown:
+        used = ", ".join(f"{name!r} ({n} screen{'s' * (n != 1)})" for name, n in unknown)
+        raise LibraryError(
+            f"Saved screens use types missing from types.toml: {used}. Add them back,"
+            " re-type those screens with `inspo note <id> --type <type>`, then remove them."
+        )
 
 
 def _link(conn: sqlite3.Connection, screen_id: int, names: list[str], kind: str) -> None:
@@ -228,3 +254,29 @@ def delete_screen(conn: sqlite3.Connection, screen_id: int) -> None:
         conn.execute("BEGIN")
         conn.execute("DELETE FROM screen_vectors WHERE screen_id = ?", (screen_id,))  # no cascade
         conn.execute("DELETE FROM screens WHERE id = ?", (screen_id,))  # cascades the links
+
+
+def list_screens(
+    conn: sqlite3.Connection, project: str | None = None, screen_type: ScreenType | None = None
+) -> list[int]:
+    """Screen ids, newest first, matching every given filter."""
+    rows = conn.execute(
+        """
+        SELECT s.id FROM screens s
+        WHERE (:screen_type IS NULL OR s.screen_type = :screen_type)
+          AND (:project IS NULL OR EXISTS (
+                SELECT 1 FROM screen_projects sp JOIN projects p ON p.id = sp.project_id
+                WHERE sp.screen_id = s.id AND p.name = :project))
+        ORDER BY s.id DESC
+        """,
+        {"project": project, "screen_type": screen_type},
+    )
+    return [screen_id for (screen_id,) in rows]
+
+
+def project_counts(conn: sqlite3.Connection) -> list[tuple[str, int]]:
+    """Projects that have screens, with their screen counts, largest first."""
+    return conn.execute(
+        "SELECT p.name, COUNT(*) FROM projects p JOIN screen_projects sp ON sp.project_id = p.id"
+        " GROUP BY p.id ORDER BY COUNT(*) DESC, p.name"
+    ).fetchall()

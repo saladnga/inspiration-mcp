@@ -1,0 +1,13 @@
+# Test queries for scripts/check_queries.py: copy to <data dir>/queries.txt and rewrite
+# them in the words you'd actually type while designing. Write them BEFORE looking at
+# results, so the check stays honest. One per line; lines starting with # are ignored.
+bold oversized headline as the main visual
+3D object or interactive toy in the hero
+dark minimal portfolio homepage
+project grid with big image tiles
+playful personal site with a lot of personality
+editorial layout with serif typography
+light, clean hero with lots of white space
+retro or pixel aesthetic
+resume or experience timeline on the homepage
+bright saturated background color with big type

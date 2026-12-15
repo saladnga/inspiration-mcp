@@ -1,6 +1,6 @@
 """Exit-gate check: run the test queries and print the top matches for each.
 
-Usage: uv run python scripts/check_queries.py [queries file]   (default: data/queries.txt)
+Usage: uv run python scripts/check_queries.py [queries file]   (default: <data dir>/queries.txt)
 Judge by eye: v1 passes when at least 7 of 10 queries have a useful screen in the top 5.
 """
 
@@ -32,8 +32,15 @@ def report(conn: sqlite3.Connection, queries: list[str], top: int = 5) -> list[s
     return lines
 
 
-def main() -> None:
-    path = Path(sys.argv[1]) if len(sys.argv) > 1 else DATA_DIR / "queries.txt"
+EXAMPLE = Path(__file__).with_name("queries.example.txt")
+
+
+def main(argv: list[str] | None = None) -> None:
+    argv = sys.argv[1:] if argv is None else argv
+    path = Path(argv[0]) if argv else DATA_DIR / "queries.txt"
+    if not path.exists():
+        print(f"No queries at {path}. Start from the example: cp {EXAMPLE} {path}", file=sys.stderr)
+        raise SystemExit(1)
     queries = read_queries(path)
     print("\n".join(report(init_db(DATA_DIR / DB_NAME), queries)))
     print(f"Count the queries with a useful screen in the top 5: gate passes at 7/{len(queries)}.")

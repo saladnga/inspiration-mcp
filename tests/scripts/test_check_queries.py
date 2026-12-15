@@ -30,3 +30,12 @@ def test_report_shows_top_matches_per_query(tmp_path):
     hits = [line for line in lines if line.lstrip().startswith("#")]
     assert len(hits) == 10  # 5 per query
     assert "note number" in hits[0] and "login" in hits[0]
+
+
+def test_missing_queries_file_points_to_example(tmp_path, capsys):
+    import pytest
+
+    with pytest.raises(SystemExit) as exit_info:
+        check_queries.main([str(tmp_path / "queries.txt")])
+    assert exit_info.value.code == 1
+    assert "queries.example.txt" in capsys.readouterr().err

@@ -176,3 +176,80 @@ def test_tools_share_screen_fields(library):
     hit = call("search_screens", query="login").structured_content["result"][0]
     details = call("get_screen", screen_id=hit["id"]).structured_content
     assert hit.keys() - {"score"} == details.keys()
+
+
+def test_search_unknown_project_lists_existing(library):
+    async def run():
+        async with Client(mcp) as client:
+            return await client.call_tool(
+                "search_screens", {"query": "x", "project": "alhpa"}, raise_on_error=False
+            )
+
+    result = asyncio.run(run())
+    assert result.is_error and "alhpa" in result.content[0].text
+    assert "alpha" in result.content[0].text
+
+
+def test_tool_descriptions_guide_agents():
+    async def run():
+        async with Client(mcp) as client:
+            return {t.name: t for t in await client.list_tools()}
+
+    tools = asyncio.run(run())
+    note = tools["add_screen"].input_schema["properties"]["note"]["description"]
+    assert "user's own" in note and "ask" in note
+    schemas = str(tools["search_screens"].output_schema) + str(tools["get_screen"].description)
+    assert "owner" not in schemas
+    assert "ranking" in str(tools["search_screens"].output_schema)
+
+
+def test_add_screen_from_url(empty_library, monkeypatch):
+    def fake_capture(url, out):
+        Image.new("RGB", (1440, 900), "#123456").save(out)
+        return out
+
+    monkeypatch.setattr(server, "capture", fake_capture)
+    added = call("add_screen_from_url", url="https://example.com", note="lovely hero")
+    assert added.structured_content["note"] == "lovely hero"
+
+
+def test_add_screen_from_url_rejects_file_urls(empty_library):
+    async def run():
+        async with Client(mcp) as client:
+            return await client.call_tool(
+                "add_screen_from_url",
+                {"url": "file:///etc/passwd", "note": "x"},
+                raise_on_error=False,
+            )
+
+    result = asyncio.run(run())
+    assert result.is_error and "http" in result.content[0].text
+
+
+def summary(**args):
+    return call("taste_summary", **args).content[0].text
+
+
+def test_taste_summary_counts_and_notes(library):
+    text = summary()
+    assert "login (2)" in text and "web (4)" in text and "mobile (2)" in text
+    assert "minimal (6)" in text and "#111111 (6)" in text
+    assert "#1 note 0" in text and "#6 note 5" in text
+    assert "alpha (2)" in text
+
+
+def test_taste_summary_project_filter(library):
+    text = summary(project="alpha")
+    assert "#1 note 0" in text and "#3 note 2" in text and "#2 note 1" not in text
+
+
+def test_taste_summary_empty_library(empty_library):
+    assert "empty" in summary()
+
+
+def test_taste_summary_truncates_long_notes(empty_library, tmp_path):
+    path = tmp_path / "a.png"
+    Image.new("RGB", (400, 800)).save(path)
+    call("add_screen", image_path=str(path), note="word " * 100)
+    line = next(line for line in summary().splitlines() if line.startswith("#1 "))
+    assert len(line) <= 130

@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -145,3 +146,141 @@ def test_remove_yes_skips_prompt(data_dir, tmp_path):
 def test_remove_unknown_id_fails(data_dir):
     result = runner.invoke(cli.app, ["remove", "9", "--yes"])
     assert result.exit_code == 1 and "9" in result.stderr
+
+
+def test_list_newest_first_with_projects(data_dir, tmp_path):
+    add(image(tmp_path / "a.png"), "--note", "first one", "--project", "site")
+    add(image(tmp_path / "b.png", size=(500, 900)), "--note", "second one")
+    result = runner.invoke(cli.app, ["list"])
+    assert result.exit_code == 0, result.output
+    lines = result.stdout.splitlines()
+    assert lines[0].startswith("#2") and "second one" in lines[0]
+    assert lines[1].startswith("#1") and "mobile/login" in lines[1]
+    assert "site (1)" in result.stdout
+
+
+def test_list_filters(data_dir, tmp_path):
+    add(image(tmp_path / "a.png"), "--note", "first one", "--project", "site")
+    add(image(tmp_path / "b.png", size=(500, 900)), "--note", "second one")
+    out = runner.invoke(cli.app, ["list", "--project", "site"]).stdout
+    assert "first one" in out and "second one" not in out
+    assert "#" not in runner.invoke(cli.app, ["list", "--type", "pricing"]).stdout
+
+
+def test_list_empty_library_hints(data_dir):
+    result = runner.invoke(cli.app, ["list"])
+    assert result.exit_code == 0 and "inspo add" in result.stdout
+
+
+def test_add_says_which_model_tags(data_dir, tmp_path, monkeypatch):
+    class Named(FakeTagger):
+        model = "claude-test-model"
+
+    monkeypatch.setattr(cli, "make_tagger", Named)
+    result = add(image(tmp_path / "a.png"), "--note", "x")
+    assert "tagging with claude-test-model" in result.stderr
+
+
+def test_list_unknown_project_lists_existing(data_dir, tmp_path):
+    add(image(tmp_path / "a.png"), "--note", "x", "--project", "site")
+    result = runner.invoke(cli.app, ["list", "--project", "stie"])
+    assert result.exit_code == 1 and "stie" in result.stderr and "site" in result.stderr
+
+
+def test_add_several_paths_hints_shared_note(data_dir, tmp_path):
+    a, b = image(tmp_path / "a.png"), image(tmp_path / "b.png", size=(500, 900))
+    assert "same note" in add(a, b, "--note", "x").stderr
+    assert "same note" not in add(a, "--note", "x").stderr
+
+
+def test_no_tag_saves_without_claude_and_is_searchable(data_dir, tmp_path, monkeypatch):
+    def boom():
+        raise AssertionError("tagger must not be created with --no-tag")
+
+    monkeypatch.setattr(cli, "make_tagger", boom)
+    result = add(
+        image(tmp_path / "a.png"),
+        "--note",
+        "neon aurora gradient blob behind giant type",
+        "--no-tag",
+        "--platform",
+        "web",
+        "--type",
+        "landing-hero",
+    )
+    assert result.exit_code == 0, result.output
+    screen = get_screen(init_db(data_dir / cli.DB_NAME), 1)
+    assert (screen.platform, screen.screen_type, screen.description) == ("web", "landing-hero", "")
+    assert screen.tags == [] and screen.palette == []
+    assert search_ids(data_dir, "aurora gradient blob") == [1]
+
+
+@pytest.mark.parametrize("missing", [["--platform", "web"], ["--type", "login"], []])
+def test_no_tag_needs_platform_and_type(data_dir, tmp_path, missing):
+    result = add(image(tmp_path / "a.png"), "--note", "x", "--no-tag", *missing)
+    assert result.exit_code != 0 and "--platform" in result.output + result.stderr
+    db = data_dir / cli.DB_NAME
+    assert not db.exists() or get_screen(init_db(db), 1) is None
+
+
+def test_add_url_captures_and_saves(data_dir, monkeypatch):
+    seen = {}
+
+    def fake_capture(url, out):
+        seen["url"] = url
+        Image.new("RGB", (1440, 900), "#123456").save(out)
+        return out
+
+    monkeypatch.setattr(cli, "capture", fake_capture)
+    result = runner.invoke(
+        cli.app, ["add-url", "https://example.com", "--note", "lovely hero", "--project", "site"]
+    )
+    assert result.exit_code == 0, result.output
+    assert seen["url"] == "https://example.com"
+    screen = get_screen(init_db(data_dir / cli.DB_NAME), 1)
+    assert screen.note == "lovely hero" and screen.projects == ["site"]
+
+
+def test_add_url_rejects_non_http(data_dir):
+    result = runner.invoke(cli.app, ["add-url", "file:///etc/passwd", "--note", "x"])
+    assert result.exit_code == 1 and "http" in result.stderr
+
+
+@pytest.fixture
+def inbox(data_dir, monkeypatch):
+    monkeypatch.setattr(cli, "show_image", lambda path: None)
+    folder = data_dir / "inbox"
+    folder.mkdir(parents=True)
+    for n, name in enumerate(["first.png", "second.png", "third.png"]):
+        image(folder / name, size=(400 + n, 800))
+        os.utime(folder / name, (1_000 + n, 1_000 + n))  # oldest first
+    return folder
+
+
+def test_inbox_saves_skips_and_quits(inbox, data_dir):
+    result = runner.invoke(cli.app, ["inbox"], input="loved the grid\n\nq\n")
+    assert result.exit_code == 0, result.output
+    assert sorted(p.name for p in (inbox / "saved").iterdir()) == ["first.png"]
+    assert (inbox / "second.png").exists() and (inbox / "third.png").exists()
+    assert get_screen(init_db(data_dir / cli.DB_NAME), 1).note == "loved the grid"
+    assert get_screen(init_db(data_dir / cli.DB_NAME), 2) is None
+
+
+def test_inbox_failed_save_keeps_file_and_continues(inbox, data_dir, monkeypatch):
+    real_ingest = cli.ingest
+
+    def flaky(conn, path, *a, **k):
+        if path.name == "first.png":
+            raise cli.IngestError("boom")
+        return real_ingest(conn, path, *a, **k)
+
+    monkeypatch.setattr(cli, "ingest", flaky)
+    result = runner.invoke(cli.app, ["inbox"], input="a\nb\nc\n")
+    assert (inbox / "first.png").exists() and "boom" in result.stderr
+    assert sorted(p.name for p in (inbox / "saved").iterdir()) == ["second.png", "third.png"]
+
+
+def test_inbox_empty_folder(data_dir):
+    result = runner.invoke(cli.app, ["inbox"])
+    assert result.exit_code == 0 and "inbox" in result.stdout
+    assert (data_dir / "inbox").is_dir()
