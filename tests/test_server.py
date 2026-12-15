@@ -224,3 +224,32 @@ def test_add_screen_from_url_rejects_file_urls(empty_library):
 
     result = asyncio.run(run())
     assert result.is_error and "http" in result.content[0].text
+
+
+def summary(**args):
+    return call("taste_summary", **args).content[0].text
+
+
+def test_taste_summary_counts_and_notes(library):
+    text = summary()
+    assert "login (2)" in text and "web (4)" in text and "mobile (2)" in text
+    assert "minimal (6)" in text and "#111111 (6)" in text
+    assert "#1 note 0" in text and "#6 note 5" in text
+    assert "alpha (2)" in text
+
+
+def test_taste_summary_project_filter(library):
+    text = summary(project="alpha")
+    assert "#1 note 0" in text and "#3 note 2" in text and "#2 note 1" not in text
+
+
+def test_taste_summary_empty_library(empty_library):
+    assert "empty" in summary()
+
+
+def test_taste_summary_truncates_long_notes(empty_library, tmp_path):
+    path = tmp_path / "a.png"
+    Image.new("RGB", (400, 800)).save(path)
+    call("add_screen", image_path=str(path), note="word " * 100)
+    line = next(line for line in summary().splitlines() if line.startswith("#1 "))
+    assert len(line) <= 130

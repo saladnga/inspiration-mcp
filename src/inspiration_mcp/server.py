@@ -1,6 +1,7 @@
 import logging
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 from typing import Annotated
 
@@ -60,6 +61,15 @@ def _connect():
         raise ToolError(str(e)) from e
 
 
+def _check_project(conn, project: str | None) -> None:
+    if project is None:
+        return
+    names = [name for name, _ in db.project_counts(conn)]
+    if project not in names:
+        existing = ", ".join(names) or "none yet"
+        raise ToolError(f"No project named {project!r}; existing: {existing}.")
+
+
 @mcp.tool
 def search_screens(
     query: Annotated[str, Field(description="Describe the screen you're looking for.")],
@@ -76,11 +86,7 @@ def search_screens(
     Use get_screen with an id to see the image.
     """
     conn = _connect()
-    if project is not None:
-        names = [name for name, _ in db.project_counts(conn)]
-        if project not in names:
-            existing = ", ".join(names) or "none yet"
-            raise ToolError(f"No project named {project!r}; existing: {existing}.")
+    _check_project(conn, project)
     return [
         ScreenHit(**_details(db.get_screen(conn, screen_id), score=round(1 - distance, 3)))
         for screen_id, distance in db.search(
@@ -157,3 +163,34 @@ async def add_screen_from_url(
     except (CaptureError, IngestError, TaggerError, anthropic.APIError) as e:
         raise ToolError(str(e)) from e
     return ScreenDetails(**_details(screen))
+
+
+@mcp.tool
+def taste_summary(project: str | None = None) -> str:
+    """Overview of the user's saved references: common types, tags, colours, and every note.
+
+    Call this at the start of a design task, before searching, to learn the user's taste.
+    """
+    conn = _connect()
+    _check_project(conn, project)
+    screens = [db.get_screen(conn, i) for i in db.list_screens(conn, project)]
+    if not screens:
+        return "The library is empty: no saved references yet."
+
+    def top(counter: Counter, n: int = 15) -> str:
+        return ", ".join(f"{k} ({v})" for k, v in counter.most_common(n)) or "none"
+
+    lines = [
+        f"{len(screens)} saved screens" + (f" in project {project!r}" if project else ""),
+        "platforms: " + top(Counter(s.platform.value for s in screens)),
+        "screen types: " + top(Counter(s.screen_type.value for s in screens)),
+        "tags: " + top(Counter(t for s in screens for t in s.tags), 25),
+        "colours: " + top(Counter(c.upper() for s in screens for c in s.palette), 10),
+    ]
+    if not project and (projects := db.project_counts(conn)):
+        lines.append("projects: " + ", ".join(f"{name} ({n})" for name, n in projects))
+    lines.append("\nNotes, in the user's words (why each was saved):")
+    for s in sorted(screens, key=lambda s: s.id):
+        note = " ".join(s.note.split())
+        lines.append(f"#{s.id} {note if len(note) <= 120 else note[:117] + '...'}")
+    return "\n".join(lines)
