@@ -4,6 +4,7 @@ from pydantic import ValidationError
 from inspiration_mcp.store.db import (
     EMBEDDING_DIM,
     Screen,
+    delete_screen,
     find_by_sha256,
     get_screen,
     init_db,
@@ -12,6 +13,7 @@ from inspiration_mcp.store.db import (
     knn,
     link_project,
     search,
+    update_screen,
 )
 from inspiration_mcp.taxonomy import Platform, ScreenType
 
@@ -150,3 +152,28 @@ def test_search_orders_closest_first(conn):
     far = insert_screen(conn, make_screen(sha256="a" * 64), unit(1))
     near = insert_screen(conn, make_screen(sha256="b" * 64), unit(0))
     assert [i for i, _ in search(conn, unit(0))] == [near, far]
+
+
+def test_update_screen_changes_note_type_and_vector(conn):
+    screen_id = insert_screen(conn, make_screen(), unit(0))
+    update_screen(conn, screen_id, note="new note", screen_type=ScreenType.PRICING, vector=unit(1))
+    got = get_screen(conn, screen_id)
+    assert (got.note, got.screen_type) == ("new note", "pricing")
+    assert got.tags == ["minimal", "dark"]  # untouched
+    assert search(conn, unit(1))[0] == (screen_id, pytest.approx(0.0, abs=1e-6))
+    assert conn.execute("SELECT COUNT(*) FROM screen_vectors").fetchone()[0] == 1
+
+
+def test_update_screen_partial_keeps_other_fields(conn):
+    screen_id = insert_screen(conn, make_screen(), unit(0))
+    update_screen(conn, screen_id, screen_type=ScreenType.PRICING)
+    assert get_screen(conn, screen_id).note == "clean two-step login"
+    assert search(conn, unit(0))[0][0] == screen_id  # vector kept
+
+
+def test_delete_screen_removes_row_vector_and_links(conn):
+    screen_id = insert_screen(conn, make_screen(), unit(0))
+    delete_screen(conn, screen_id)
+    assert get_screen(conn, screen_id) is None
+    for table in ("screen_vectors", "screen_tags", "screen_projects"):
+        assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0

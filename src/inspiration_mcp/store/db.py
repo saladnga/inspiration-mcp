@@ -199,3 +199,32 @@ def search(
             "limit": limit,
         },
     ).fetchall()
+
+
+def update_screen(
+    conn: sqlite3.Connection,
+    screen_id: int,
+    note: str | None = None,
+    screen_type: ScreenType | None = None,
+    vector: list[float] | None = None,
+) -> None:
+    """Change the note, screen type and/or search vector; other fields stay."""
+    with conn:
+        conn.execute("BEGIN")
+        if note is not None:
+            conn.execute("UPDATE screens SET note = ? WHERE id = ?", (note, screen_id))
+        if screen_type is not None:
+            conn.execute(
+                "UPDATE screens SET screen_type = ? WHERE id = ?", (screen_type, screen_id)
+            )
+        if vector is not None:
+            conn.execute("DELETE FROM screen_vectors WHERE screen_id = ?", (screen_id,))
+            insert_vector(conn, screen_id, vector)
+
+
+def delete_screen(conn: sqlite3.Connection, screen_id: int) -> None:
+    """Delete a screen's row, vector and links. Image files are the caller's job."""
+    with conn:
+        conn.execute("BEGIN")
+        conn.execute("DELETE FROM screen_vectors WHERE screen_id = ?", (screen_id,))  # no cascade
+        conn.execute("DELETE FROM screens WHERE id = ?", (screen_id,))  # cascades the links

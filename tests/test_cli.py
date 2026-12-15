@@ -75,3 +75,73 @@ def test_tagger_setup_error_is_clean(data_dir, tmp_path, monkeypatch):
     assert result.exit_code == 1
     assert "ANTHROPIC_API_KEY" in result.stderr
     assert "Traceback" not in result.output
+
+
+def search_ids(data_dir, query):
+    from inspiration_mcp import embed
+    from inspiration_mcp.store.db import search
+
+    return [i for i, _ in search(init_db(data_dir / cli.DB_NAME), embed.embed_query(query))]
+
+
+def test_note_updates_search(data_dir, tmp_path):
+    add(image(tmp_path / "a.png"), "--note", "plain login screen")
+    add(image(tmp_path / "b.png", size=(500, 900)), "--note", "neon aurora gradient blob")
+    assert search_ids(data_dir, "neon aurora gradient blob")[0] == 2
+
+    assert runner.invoke(cli.app, ["note", "2", "plain login screen again"]).exit_code == 0
+    result = runner.invoke(cli.app, ["note", "1", "neon aurora gradient blob"])
+    assert result.exit_code == 0, result.output
+    assert search_ids(data_dir, "neon aurora gradient blob")[0] == 1
+    assert get_screen(init_db(data_dir / cli.DB_NAME), 1).note == "neon aurora gradient blob"
+
+
+def test_note_type_only(data_dir, tmp_path):
+    add(image(tmp_path / "a.png"), "--note", "keep me")
+    result = runner.invoke(cli.app, ["note", "1", "--type", "landing-hero"])
+    assert result.exit_code == 0, result.output
+    screen = get_screen(init_db(data_dir / cli.DB_NAME), 1)
+    assert (screen.screen_type, screen.note) == ("landing-hero", "keep me")
+
+
+@pytest.mark.parametrize(
+    "args",
+    [["note", "1"], ["note", "1", "   "], ["note", "1", "--type", "homepage"], ["note", "9", "x"]],
+)
+def test_note_bad_input_fails(data_dir, tmp_path, args):
+    add(image(tmp_path / "a.png"), "--note", "keep me")
+    assert runner.invoke(cli.app, args).exit_code != 0
+    assert get_screen(init_db(data_dir / cli.DB_NAME), 1).note == "keep me"
+
+
+def test_remove_deletes_everything_and_allows_re_adding(data_dir, tmp_path):
+    path = image(tmp_path / "a.png")
+    add(path, "--note", "doomed")
+    screen = get_screen(init_db(data_dir / cli.DB_NAME), 1)
+    result = runner.invoke(cli.app, ["remove", "1"], input="y\n")
+    assert result.exit_code == 0, result.output
+    assert "doomed" in result.stdout  # shown before confirming
+    assert get_screen(init_db(data_dir / cli.DB_NAME), 1) is None
+    assert not (data_dir / screen.path).exists() and not (data_dir / screen.thumb_path).exists()
+    again = add(path, "--note", "back again")
+    assert (
+        again.exit_code == 0 and "back again" == get_screen(init_db(data_dir / cli.DB_NAME), 1).note
+    )
+
+
+def test_remove_answer_no_changes_nothing(data_dir, tmp_path):
+    add(image(tmp_path / "a.png"), "--note", "keep me")
+    result = runner.invoke(cli.app, ["remove", "1"], input="n\n")
+    assert result.exit_code != 0
+    assert get_screen(init_db(data_dir / cli.DB_NAME), 1) is not None
+
+
+def test_remove_yes_skips_prompt(data_dir, tmp_path):
+    add(image(tmp_path / "a.png"), "--note", "x")
+    assert runner.invoke(cli.app, ["remove", "1", "--yes"]).exit_code == 0
+    assert get_screen(init_db(data_dir / cli.DB_NAME), 1) is None
+
+
+def test_remove_unknown_id_fails(data_dir):
+    result = runner.invoke(cli.app, ["remove", "9", "--yes"])
+    assert result.exit_code == 1 and "9" in result.stderr

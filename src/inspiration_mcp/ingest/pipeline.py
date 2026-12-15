@@ -27,6 +27,11 @@ class IngestError(ValueError):
     pass
 
 
+def search_text(description: str, note: str, components: list[str], tags: list[str]) -> str:
+    """What a screen's search vector is built from (ingest and note edits must agree)."""
+    return "\n".join([description, note, ", ".join(components), ", ".join(tags)])
+
+
 def ingest(
     conn: sqlite3.Connection,
     path: Path | str,
@@ -58,10 +63,9 @@ def ingest(
         return get_screen(conn, existing)
 
     result = tagger.tag(path)
-    text = "\n".join(
-        [result.description, note, ", ".join(result.components), ", ".join(result.tags)]
-    )
-    vector = embed_documents([text])[0]
+    vector = embed_documents(
+        [search_text(result.description, note, result.components, result.tags)]
+    )[0]
 
     # Files are named by content hash, so a failed insert leaves nothing a retry won't reuse.
     rel, thumb_rel = (

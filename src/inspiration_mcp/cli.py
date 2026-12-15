@@ -8,9 +8,11 @@ import typer
 from PIL import Image
 
 from inspiration_mcp import DATA_DIR, DB_NAME
-from inspiration_mcp.ingest.pipeline import IngestError, ingest
-from inspiration_mcp.store.db import init_db
+from inspiration_mcp.embed import embed_documents
+from inspiration_mcp.ingest.pipeline import IngestError, ingest, search_text
+from inspiration_mcp.store.db import delete_screen, get_screen, init_db, update_screen
 from inspiration_mcp.tagger.claude import ClaudeTagger, TaggerError
+from inspiration_mcp.taxonomy import ScreenType
 
 TALL_RATIO = 3  # height / width above which the 768px thumbnail crushes the image
 make_tagger = ClaudeTagger  # swapped for FakeTagger in tests
@@ -65,3 +67,57 @@ def add(
         )
     if failed:
         raise typer.Exit(1)
+
+
+def _fail(message: str) -> None:
+    typer.echo(f"error: {message}", err=True)
+    raise typer.Exit(1)
+
+
+def _open_screen(screen_id: int):
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    conn = init_db(DATA_DIR / DB_NAME)
+    screen = get_screen(conn, screen_id)
+    if screen is None:
+        _fail(f"no screen with id {screen_id}")
+    return conn, screen
+
+
+@app.command()
+def note(
+    screen_id: Annotated[int, typer.Argument(help="Screen id, as shown by add or search.")],
+    new_note: Annotated[str | None, typer.Argument(help="Replacement note.")] = None,
+    screen_type: Annotated[
+        ScreenType | None, typer.Option("--type", help="Set the screen type by hand.")
+    ] = None,
+) -> None:
+    """Change a screen's note and/or type. Free: no Claude call."""
+    if new_note is None and screen_type is None:
+        _fail("give a new note, --type, or both")
+    if new_note is not None and not new_note.strip():
+        _fail("the note can't be empty")
+    conn, screen = _open_screen(screen_id)
+    vector = None
+    if new_note is not None:
+        new_note = new_note.strip()
+        text = search_text(screen.description, new_note, screen.components, screen.tags)
+        vector = embed_documents([text])[0]
+    update_screen(conn, screen_id, note=new_note, screen_type=screen_type, vector=vector)
+    screen = get_screen(conn, screen_id)
+    typer.echo(f"#{screen.id} {screen.platform}/{screen.screen_type}  note: {screen.note}")
+
+
+@app.command()
+def remove(
+    screen_id: Annotated[int, typer.Argument(help="Screen id to delete.")],
+    yes: Annotated[bool, typer.Option("--yes", help="Don't ask for confirmation.")] = False,
+) -> None:
+    """Delete a screen: its entry, search data and image files."""
+    conn, screen = _open_screen(screen_id)
+    typer.echo(f"#{screen.id} {screen.platform}/{screen.screen_type}  note: {screen.note}")
+    if not yes:
+        typer.confirm("Delete this screen?", abort=True)
+    delete_screen(conn, screen_id)
+    for rel in (screen.path, screen.thumb_path):
+        (DATA_DIR / rel).unlink(missing_ok=True)
+    typer.echo(f"removed #{screen_id}")
