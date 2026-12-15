@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -243,3 +244,43 @@ def test_add_url_captures_and_saves(data_dir, monkeypatch):
 def test_add_url_rejects_non_http(data_dir):
     result = runner.invoke(cli.app, ["add-url", "file:///etc/passwd", "--note", "x"])
     assert result.exit_code == 1 and "http" in result.stderr
+
+
+@pytest.fixture
+def inbox(data_dir, monkeypatch):
+    monkeypatch.setattr(cli, "show_image", lambda path: None)
+    folder = data_dir / "inbox"
+    folder.mkdir(parents=True)
+    for n, name in enumerate(["first.png", "second.png", "third.png"]):
+        image(folder / name, size=(400 + n, 800))
+        os.utime(folder / name, (1_000 + n, 1_000 + n))  # oldest first
+    return folder
+
+
+def test_inbox_saves_skips_and_quits(inbox, data_dir):
+    result = runner.invoke(cli.app, ["inbox"], input="loved the grid\n\nq\n")
+    assert result.exit_code == 0, result.output
+    assert sorted(p.name for p in (inbox / "saved").iterdir()) == ["first.png"]
+    assert (inbox / "second.png").exists() and (inbox / "third.png").exists()
+    assert get_screen(init_db(data_dir / cli.DB_NAME), 1).note == "loved the grid"
+    assert get_screen(init_db(data_dir / cli.DB_NAME), 2) is None
+
+
+def test_inbox_failed_save_keeps_file_and_continues(inbox, data_dir, monkeypatch):
+    real_ingest = cli.ingest
+
+    def flaky(conn, path, *a, **k):
+        if path.name == "first.png":
+            raise cli.IngestError("boom")
+        return real_ingest(conn, path, *a, **k)
+
+    monkeypatch.setattr(cli, "ingest", flaky)
+    result = runner.invoke(cli.app, ["inbox"], input="a\nb\nc\n")
+    assert (inbox / "first.png").exists() and "boom" in result.stderr
+    assert sorted(p.name for p in (inbox / "saved").iterdir()) == ["second.png", "third.png"]
+
+
+def test_inbox_empty_folder(data_dir):
+    result = runner.invoke(cli.app, ["inbox"])
+    assert result.exit_code == 0 and "inbox" in result.stdout
+    assert (data_dir / "inbox").is_dir()

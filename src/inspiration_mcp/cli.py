@@ -1,5 +1,8 @@
 """`inspo` command line: save screenshots into the reference library."""
 
+import shutil
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Annotated
@@ -198,6 +201,52 @@ def add_url(
     typer.echo(
         f"#{screen.id} {screen.platform}/{screen.screen_type}  tags: {', '.join(screen.tags)}"
     )
+
+
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+
+
+def show_image(path: Path) -> None:
+    """Open the image for viewing; macOS only, elsewhere the printed path is enough."""
+    if sys.platform == "darwin":
+        subprocess.run(["open", str(path)], check=False)
+
+
+@app.command()
+def inbox(
+    folder: Annotated[
+        Path | None, typer.Argument(help="Folder of screenshots (default: <data dir>/inbox).")
+    ] = None,
+    project: Annotated[str | None, typer.Option(help="Project for every saved screen.")] = None,
+) -> None:
+    """Go through a folder of screenshots: type a note for each, and it's saved."""
+    folder = folder or DATA_DIR / "inbox"
+    folder.mkdir(parents=True, exist_ok=True)
+    images = sorted(
+        (p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_SUFFIXES),
+        key=lambda p: p.stat().st_mtime,
+    )
+    if not images:
+        typer.echo(f"Nothing to do: drop screenshots into {folder} and run `inspo inbox` again.")
+        return
+    tagger, conn = None, _db()
+    for n, path in enumerate(images, 1):
+        typer.echo(f"\n[{n}/{len(images)}] {path}")
+        show_image(path)
+        note = typer.prompt("note (Enter = skip, q = quit)", default="", show_default=False)
+        if note.strip().lower() == "q":
+            break
+        if not note.strip():
+            continue
+        try:
+            tagger = tagger or make_tagger()
+            screen = ingest(conn, path, note, project, tagger=tagger, data_dir=DATA_DIR)
+        except (IngestError, TaggerError, anthropic.APIError) as e:
+            typer.echo(f"error: {e} (kept {path.name} in the inbox)", err=True)
+            continue
+        (folder / "saved").mkdir(exist_ok=True)
+        shutil.move(path, folder / "saved" / path.name)
+        typer.echo(f"#{screen.id} {screen.platform}/{screen.screen_type}  saved")
 
 
 if __name__ == "__main__":
