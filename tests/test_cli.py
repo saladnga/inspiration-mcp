@@ -190,3 +190,33 @@ def test_add_several_paths_hints_shared_note(data_dir, tmp_path):
     a, b = image(tmp_path / "a.png"), image(tmp_path / "b.png", size=(500, 900))
     assert "same note" in add(a, b, "--note", "x").stderr
     assert "same note" not in add(a, "--note", "x").stderr
+
+
+def test_no_tag_saves_without_claude_and_is_searchable(data_dir, tmp_path, monkeypatch):
+    def boom():
+        raise AssertionError("tagger must not be created with --no-tag")
+
+    monkeypatch.setattr(cli, "make_tagger", boom)
+    result = add(
+        image(tmp_path / "a.png"),
+        "--note",
+        "neon aurora gradient blob behind giant type",
+        "--no-tag",
+        "--platform",
+        "web",
+        "--type",
+        "landing-hero",
+    )
+    assert result.exit_code == 0, result.output
+    screen = get_screen(init_db(data_dir / cli.DB_NAME), 1)
+    assert (screen.platform, screen.screen_type, screen.description) == ("web", "landing-hero", "")
+    assert screen.tags == [] and screen.palette == []
+    assert search_ids(data_dir, "aurora gradient blob") == [1]
+
+
+@pytest.mark.parametrize("missing", [["--platform", "web"], ["--type", "login"], []])
+def test_no_tag_needs_platform_and_type(data_dir, tmp_path, missing):
+    result = add(image(tmp_path / "a.png"), "--note", "x", "--no-tag", *missing)
+    assert result.exit_code != 0 and "--platform" in result.output + result.stderr
+    db = data_dir / cli.DB_NAME
+    assert not db.exists() or get_screen(init_db(db), 1) is None

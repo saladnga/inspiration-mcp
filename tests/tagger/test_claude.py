@@ -124,3 +124,14 @@ def test_unknown_model_is_a_clear_tagger_error(monkeypatch):
     tagger = ClaudeTagger(client=SimpleNamespace(messages=Missing()))
     with pytest.raises(TaggerError, match="claude-nope.*INSPO_TAGGER_MODEL"):
         tagger.tag(LOGIN_PNG)
+
+
+def test_missing_credentials_suggests_free_mode(monkeypatch):
+    import anthropic
+
+    def no_creds(*a, **k):
+        raise anthropic.CredentialsError("no credentials")
+
+    monkeypatch.setattr(anthropic, "Anthropic", no_creds)
+    with pytest.raises(TaggerError, match="--no-tag"):
+        ClaudeTagger()

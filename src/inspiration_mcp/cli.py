@@ -20,7 +20,8 @@ from inspiration_mcp.store.db import (
     update_screen,
 )
 from inspiration_mcp.tagger.claude import ClaudeTagger, TaggerError
-from inspiration_mcp.taxonomy import ScreenType
+from inspiration_mcp.tagger.manual import ManualTagger
+from inspiration_mcp.taxonomy import Platform, ScreenType
 
 TALL_RATIO = 3  # height / width above which the 768px thumbnail crushes the image
 make_tagger = ClaudeTagger  # swapped for FakeTagger in tests
@@ -55,10 +56,19 @@ def add(
     paths: Annotated[list[Path], typer.Argument(help="Screenshot files to save.")],
     note: Annotated[str, typer.Option(help="Why you saved it (required).")],
     project: Annotated[str | None, typer.Option(help="Project to link it to.")] = None,
+    no_tag: Annotated[
+        bool, typer.Option("--no-tag", help="Free mode: save without Claude tagging.")
+    ] = False,
+    platform: Annotated[Platform | None, typer.Option(help="With --no-tag: mobile or web.")] = None,
+    screen_type: Annotated[
+        ScreenType | None, typer.Option("--type", help="With --no-tag: the screen type.")
+    ] = None,
 ) -> None:
     """Tag and save screenshots, each with your note."""
+    if no_tag and (platform is None or screen_type is None):
+        _fail("--no-tag needs --platform and --type (e.g. --platform web --type landing-hero)")
     try:
-        tagger = make_tagger()
+        tagger = ManualTagger(platform, screen_type) if no_tag else make_tagger()
     except TaggerError as e:
         typer.echo(f"error: {e}", err=True)
         raise typer.Exit(1) from None

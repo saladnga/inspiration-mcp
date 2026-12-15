@@ -48,7 +48,8 @@ class ClaudeTagger:
                 client = anthropic.Anthropic()  # credentials from env or `ant auth login`
             except anthropic.CredentialsError as e:
                 raise TaggerError(
-                    "No Anthropic credentials: set ANTHROPIC_API_KEY or run `ant auth login`."
+                    "No Anthropic credentials: run `ant auth login` or set ANTHROPIC_API_KEY."
+                    " To save without tagging, use --no-tag --platform <p> --type <t>."
                 ) from e
         self.client = client
         self.model = os.environ.get("INSPO_TAGGER_MODEL") or MODEL
