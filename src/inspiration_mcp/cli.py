@@ -52,6 +52,8 @@ def add(
     except TaggerError as e:
         typer.echo(f"error: {e}", err=True)
         raise typer.Exit(1) from None
+    if model := getattr(tagger, "model", None):
+        typer.echo(f"tagging with {model}", err=True)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     conn = init_db(DATA_DIR / DB_NAME)
     failed = False

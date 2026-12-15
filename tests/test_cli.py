@@ -169,3 +169,12 @@ def test_list_filters(data_dir, tmp_path):
 def test_list_empty_library_hints(data_dir):
     result = runner.invoke(cli.app, ["list"])
     assert result.exit_code == 0 and "inspo add" in result.stdout
+
+
+def test_add_says_which_model_tags(data_dir, tmp_path, monkeypatch):
+    class Named(FakeTagger):
+        model = "claude-test-model"
+
+    monkeypatch.setattr(cli, "make_tagger", Named)
+    result = add(image(tmp_path / "a.png"), "--note", "x")
+    assert "tagging with claude-test-model" in result.stderr
