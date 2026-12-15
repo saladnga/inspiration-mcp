@@ -70,6 +70,11 @@ class Screen(BaseModel):
 def init_db(path: Path | str) -> sqlite3.Connection:
     conn = sqlite3.connect(path, isolation_level=None)  # explicit BEGIN below
     conn.execute("PRAGMA foreign_keys = ON")  # per-connection in SQLite
+    if not hasattr(conn, "enable_load_extension"):
+        raise RuntimeError(
+            "This Python was built without SQLite extension support, which sqlite-vec needs."
+            " Run inspo through uv (`uv run inspo ...`), which uses a Python that has it."
+        )
     conn.enable_load_extension(True)
     sqlite_vec.load(conn)
     conn.enable_load_extension(False)
