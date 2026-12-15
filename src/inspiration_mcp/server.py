@@ -1,8 +1,11 @@
 import logging
 import sys
+import tempfile
+from pathlib import Path
 from typing import Annotated
 
 import anthropic
+import anyio
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.tools.base import ToolResult
@@ -10,6 +13,7 @@ from fastmcp.utilities.types import Image
 from pydantic import BaseModel, Field
 
 from inspiration_mcp import DATA_DIR, DB_NAME
+from inspiration_mcp.capture import CaptureError, capture
 from inspiration_mcp.embed import embed_query
 from inspiration_mcp.ingest.pipeline import IngestError, ingest
 from inspiration_mcp.store import db
@@ -122,5 +126,34 @@ def add_screen(
             _connect(), image_path, note, project, tagger=make_tagger(), data_dir=DATA_DIR
         )
     except (IngestError, TaggerError, anthropic.APIError) as e:
+        raise ToolError(str(e)) from e
+    return ScreenDetails(**_details(screen))
+
+
+@mcp.tool
+async def add_screen_from_url(
+    url: Annotated[str, Field(description="An http(s) page the user asked to save.")],
+    note: Annotated[
+        str,
+        Field(
+            description="Why this page is worth keeping, in the user's own words. If the"
+            " user gave no reason, ask them; never invent one."
+        ),
+    ],
+    project: str | None = None,
+) -> ScreenDetails:
+    """Screenshot the first screen (1440x900) of a web page and save it to the library.
+
+    Only for a page the user named; never crawl or follow links.
+    """
+
+    def save() -> db.Screen:
+        with tempfile.TemporaryDirectory() as tmp:
+            shot = capture(url, Path(tmp) / "page.png")
+            return ingest(_connect(), shot, note, project, tagger=make_tagger(), data_dir=DATA_DIR)
+
+    try:
+        screen = await anyio.to_thread.run_sync(save)  # Playwright's sync API can't share the loop
+    except (CaptureError, IngestError, TaggerError, anthropic.APIError) as e:
         raise ToolError(str(e)) from e
     return ScreenDetails(**_details(screen))

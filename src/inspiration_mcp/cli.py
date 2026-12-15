@@ -1,5 +1,6 @@
 """`inspo` command line: save screenshots into the reference library."""
 
+import tempfile
 from pathlib import Path
 from typing import Annotated
 
@@ -8,6 +9,7 @@ import typer
 from PIL import Image
 
 from inspiration_mcp import DATA_DIR, DB_NAME
+from inspiration_mcp.capture import CaptureError, capture
 from inspiration_mcp.embed import embed_documents
 from inspiration_mcp.ingest.pipeline import IngestError, ingest, search_text
 from inspiration_mcp.store.db import (
@@ -176,6 +178,26 @@ def list_(
         typer.echo(f"#{s.id:<4} {s.platform}/{s.screen_type:<15} {s.note[:80]}")
     if projects:
         typer.echo("\nprojects: " + ", ".join(f"{name} ({n})" for name, n in projects))
+
+
+@app.command("add-url")
+def add_url(
+    url: Annotated[str, typer.Argument(help="Page to screenshot (first screen, 1440x900).")],
+    note: Annotated[str, typer.Option(help="Why you saved it (required).")],
+    project: Annotated[str | None, typer.Option(help="Project to link it to.")] = None,
+) -> None:
+    """Screenshot a web page and save it, with your note. Needs the capture extra."""
+    try:
+        tagger = make_tagger()
+        conn = _db()
+        with tempfile.TemporaryDirectory() as tmp:
+            shot = capture(url, Path(tmp) / "page.png")
+            screen = ingest(conn, shot, note, project, tagger=tagger, data_dir=DATA_DIR)
+    except (CaptureError, IngestError, TaggerError, anthropic.APIError) as e:
+        _fail(str(e))
+    typer.echo(
+        f"#{screen.id} {screen.platform}/{screen.screen_type}  tags: {', '.join(screen.tags)}"
+    )
 
 
 if __name__ == "__main__":

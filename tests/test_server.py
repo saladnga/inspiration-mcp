@@ -201,3 +201,26 @@ def test_tool_descriptions_guide_agents():
     schemas = str(tools["search_screens"].output_schema) + str(tools["get_screen"].description)
     assert "owner" not in schemas
     assert "ranking" in str(tools["search_screens"].output_schema)
+
+
+def test_add_screen_from_url(empty_library, monkeypatch):
+    def fake_capture(url, out):
+        Image.new("RGB", (1440, 900), "#123456").save(out)
+        return out
+
+    monkeypatch.setattr(server, "capture", fake_capture)
+    added = call("add_screen_from_url", url="https://example.com", note="lovely hero")
+    assert added.structured_content["note"] == "lovely hero"
+
+
+def test_add_screen_from_url_rejects_file_urls(empty_library):
+    async def run():
+        async with Client(mcp) as client:
+            return await client.call_tool(
+                "add_screen_from_url",
+                {"url": "file:///etc/passwd", "note": "x"},
+                raise_on_error=False,
+            )
+
+    result = asyncio.run(run())
+    assert result.is_error and "http" in result.content[0].text

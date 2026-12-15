@@ -220,3 +220,26 @@ def test_no_tag_needs_platform_and_type(data_dir, tmp_path, missing):
     assert result.exit_code != 0 and "--platform" in result.output + result.stderr
     db = data_dir / cli.DB_NAME
     assert not db.exists() or get_screen(init_db(db), 1) is None
+
+
+def test_add_url_captures_and_saves(data_dir, monkeypatch):
+    seen = {}
+
+    def fake_capture(url, out):
+        seen["url"] = url
+        Image.new("RGB", (1440, 900), "#123456").save(out)
+        return out
+
+    monkeypatch.setattr(cli, "capture", fake_capture)
+    result = runner.invoke(
+        cli.app, ["add-url", "https://example.com", "--note", "lovely hero", "--project", "site"]
+    )
+    assert result.exit_code == 0, result.output
+    assert seen["url"] == "https://example.com"
+    screen = get_screen(init_db(data_dir / cli.DB_NAME), 1)
+    assert screen.note == "lovely hero" and screen.projects == ["site"]
+
+
+def test_add_url_rejects_non_http(data_dir):
+    result = runner.invoke(cli.app, ["add-url", "file:///etc/passwd", "--note", "x"])
+    assert result.exit_code == 1 and "http" in result.stderr
