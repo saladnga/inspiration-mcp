@@ -7,14 +7,13 @@ import anthropic
 import typer
 from PIL import Image
 
-from inspiration_mcp import DATA_DIR, DB_NAME
+from inspiration_mcp import DATA_DIR
 from inspiration_mcp.embed import embed_documents
-from inspiration_mcp.ingest.pipeline import IngestError, ingest, search_text
+from inspiration_mcp.ingest.pipeline import IngestError, ingest, open_library, search_text
 from inspiration_mcp.store.db import (
     LibraryError,
     delete_screen,
     get_screen,
-    init_db,
     list_screens,
     project_counts,
     update_screen,
@@ -34,9 +33,8 @@ def main() -> None:
 
 
 def _db():
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
     try:
-        return init_db(DATA_DIR / DB_NAME)
+        return open_library(DATA_DIR)
     except LibraryError as e:
         typer.echo(f"error: {e}", err=True)
         raise typer.Exit(1) from None
@@ -119,12 +117,19 @@ def note(
     if new_note is not None and not new_note.strip():
         _fail("the note can't be empty")
     conn, screen = _open_screen(screen_id)
-    vector = None
+    vector = note_vector = None
     if new_note is not None:
         new_note = new_note.strip()
         text = search_text(screen.description, new_note, screen.components, screen.tags)
-        vector = embed_documents([text])[0]
-    update_screen(conn, screen_id, note=new_note, screen_type=screen_type, vector=vector)
+        vector, note_vector = embed_documents([text, new_note])
+    update_screen(
+        conn,
+        screen_id,
+        note=new_note,
+        screen_type=screen_type,
+        vector=vector,
+        note_vector=note_vector,
+    )
     screen = get_screen(conn, screen_id)
     typer.echo(f"#{screen.id} {screen.platform}/{screen.screen_type}  note: {screen.note}")
 

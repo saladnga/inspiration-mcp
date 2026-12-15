@@ -4,7 +4,7 @@ import pytest
 from PIL import Image
 from typer.testing import CliRunner
 
-from inspiration_mcp import cli
+from inspiration_mcp import DB_NAME, cli
 from inspiration_mcp.store.db import get_screen, init_db
 from inspiration_mcp.tagger.claude import TaggerError
 from inspiration_mcp.tagger.fake import FakeTagger
@@ -32,7 +32,7 @@ def test_add_prints_id_and_tags_and_stores(data_dir, tmp_path):
     result = add(image(tmp_path / "a.png"), "--note", "clean login", "--project", "inspo")
     assert result.exit_code == 0, result.output
     assert "#1" in result.stdout and "login" in result.stdout and "minimal" in result.stdout
-    screen = get_screen(init_db(data_dir / cli.DB_NAME), 1)
+    screen = get_screen(init_db(data_dir / DB_NAME), 1)
     assert screen.note == "clean login" and screen.projects == ["inspo"]
 
 
@@ -81,7 +81,7 @@ def search_ids(data_dir, query):
     from inspiration_mcp import embed
     from inspiration_mcp.store.db import search
 
-    return [i for i, _ in search(init_db(data_dir / cli.DB_NAME), embed.embed_query(query))]
+    return [i for i, _ in search(init_db(data_dir / DB_NAME), embed.embed_query(query))]
 
 
 def test_note_updates_search(data_dir, tmp_path):
@@ -93,14 +93,14 @@ def test_note_updates_search(data_dir, tmp_path):
     result = runner.invoke(cli.app, ["note", "1", "neon aurora gradient blob"])
     assert result.exit_code == 0, result.output
     assert search_ids(data_dir, "neon aurora gradient blob")[0] == 1
-    assert get_screen(init_db(data_dir / cli.DB_NAME), 1).note == "neon aurora gradient blob"
+    assert get_screen(init_db(data_dir / DB_NAME), 1).note == "neon aurora gradient blob"
 
 
 def test_note_type_only(data_dir, tmp_path):
     add(image(tmp_path / "a.png"), "--note", "keep me")
     result = runner.invoke(cli.app, ["note", "1", "--type", "landing-hero"])
     assert result.exit_code == 0, result.output
-    screen = get_screen(init_db(data_dir / cli.DB_NAME), 1)
+    screen = get_screen(init_db(data_dir / DB_NAME), 1)
     assert (screen.screen_type, screen.note) == ("landing-hero", "keep me")
 
 
@@ -111,35 +111,33 @@ def test_note_type_only(data_dir, tmp_path):
 def test_note_bad_input_fails(data_dir, tmp_path, args):
     add(image(tmp_path / "a.png"), "--note", "keep me")
     assert runner.invoke(cli.app, args).exit_code != 0
-    assert get_screen(init_db(data_dir / cli.DB_NAME), 1).note == "keep me"
+    assert get_screen(init_db(data_dir / DB_NAME), 1).note == "keep me"
 
 
 def test_remove_deletes_everything_and_allows_re_adding(data_dir, tmp_path):
     path = image(tmp_path / "a.png")
     add(path, "--note", "doomed")
-    screen = get_screen(init_db(data_dir / cli.DB_NAME), 1)
+    screen = get_screen(init_db(data_dir / DB_NAME), 1)
     result = runner.invoke(cli.app, ["remove", "1"], input="y\n")
     assert result.exit_code == 0, result.output
     assert "doomed" in result.stdout  # shown before confirming
-    assert get_screen(init_db(data_dir / cli.DB_NAME), 1) is None
+    assert get_screen(init_db(data_dir / DB_NAME), 1) is None
     assert not (data_dir / screen.path).exists() and not (data_dir / screen.thumb_path).exists()
     again = add(path, "--note", "back again")
-    assert (
-        again.exit_code == 0 and "back again" == get_screen(init_db(data_dir / cli.DB_NAME), 1).note
-    )
+    assert again.exit_code == 0 and "back again" == get_screen(init_db(data_dir / DB_NAME), 1).note
 
 
 def test_remove_answer_no_changes_nothing(data_dir, tmp_path):
     add(image(tmp_path / "a.png"), "--note", "keep me")
     result = runner.invoke(cli.app, ["remove", "1"], input="n\n")
     assert result.exit_code != 0
-    assert get_screen(init_db(data_dir / cli.DB_NAME), 1) is not None
+    assert get_screen(init_db(data_dir / DB_NAME), 1) is not None
 
 
 def test_remove_yes_skips_prompt(data_dir, tmp_path):
     add(image(tmp_path / "a.png"), "--note", "x")
     assert runner.invoke(cli.app, ["remove", "1", "--yes"]).exit_code == 0
-    assert get_screen(init_db(data_dir / cli.DB_NAME), 1) is None
+    assert get_screen(init_db(data_dir / DB_NAME), 1) is None
 
 
 def test_remove_unknown_id_fails(data_dir):

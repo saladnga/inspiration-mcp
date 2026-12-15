@@ -13,6 +13,7 @@ from inspiration_mcp.store.db import (
     knn,
     link_project,
     list_screens,
+    missing_note_vectors,
     project_counts,
     search,
     update_screen,
@@ -193,3 +194,25 @@ def test_project_counts(conn):
     insert_screen(conn, make_screen(sha256="a", projects=["p1", "p2"]))
     insert_screen(conn, make_screen(sha256="b", projects=["p1"]))
     assert project_counts(conn) == [("p1", 2), ("p2", 1)]
+
+
+def test_note_vector_can_win_the_ranking(conn):
+    # a's description points elsewhere, but its note matches the query exactly.
+    a = insert_screen(conn, make_screen(sha256="a"), unit(5), note_vector=unit(1))
+    b = insert_screen(conn, make_screen(sha256="b"), [0.6, 0.8] + [0.0] * (EMBEDDING_DIM - 2))
+    assert search(conn, unit(1))[0] == (a, pytest.approx(0.0, abs=1e-6))
+    assert search(conn, unit(0))[0][0] == b  # screens without a note vector still rank
+
+
+def test_update_and_delete_handle_note_vectors(conn):
+    a = insert_screen(conn, make_screen(), unit(5), note_vector=unit(1))
+    update_screen(conn, a, note="new", vector=unit(5), note_vector=unit(2))
+    assert search(conn, unit(2))[0] == (a, pytest.approx(0.0, abs=1e-6))
+    delete_screen(conn, a)
+    assert conn.execute("SELECT COUNT(*) FROM note_vectors").fetchone()[0] == 0
+
+
+def test_missing_note_vectors(conn):
+    a = insert_screen(conn, make_screen(sha256="a"), unit(0))
+    insert_screen(conn, make_screen(sha256="b"), unit(0), note_vector=unit(1))
+    assert missing_note_vectors(conn) == [(a, "clean two-step login")]

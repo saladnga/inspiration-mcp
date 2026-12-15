@@ -9,9 +9,9 @@ from fastmcp.tools.base import ToolResult
 from fastmcp.utilities.types import Image
 from pydantic import BaseModel, Field
 
-from inspiration_mcp import DATA_DIR, DB_NAME
+from inspiration_mcp import DATA_DIR
 from inspiration_mcp.embed import embed_query
-from inspiration_mcp.ingest.pipeline import IngestError, ingest
+from inspiration_mcp.ingest.pipeline import IngestError, ingest, open_library
 from inspiration_mcp.store import db
 from inspiration_mcp.tagger.claude import ClaudeTagger, TaggerError
 from inspiration_mcp.taxonomy import HexColor, Platform, ScreenType, describe_types
@@ -49,9 +49,8 @@ def _details(screen: db.Screen, **extra) -> dict:
 
 
 def _connect():
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
     try:
-        return db.init_db(DATA_DIR / DB_NAME)
+        return open_library(DATA_DIR)
     except db.LibraryError as e:
         raise ToolError(str(e)) from e
 

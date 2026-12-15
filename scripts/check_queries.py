@@ -8,9 +8,10 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from inspiration_mcp import DATA_DIR, DB_NAME
+from inspiration_mcp import DATA_DIR
 from inspiration_mcp.embed import embed_query
-from inspiration_mcp.store.db import get_screen, init_db, search
+from inspiration_mcp.ingest.pipeline import open_library
+from inspiration_mcp.store.db import get_screen, search
 
 
 def read_queries(path: Path) -> list[str]:
@@ -35,7 +36,7 @@ def report(conn: sqlite3.Connection, queries: list[str], top: int = 5) -> list[s
 def main() -> None:
     path = Path(sys.argv[1]) if len(sys.argv) > 1 else DATA_DIR / "queries.txt"
     queries = read_queries(path)
-    print("\n".join(report(init_db(DATA_DIR / DB_NAME), queries)))
+    print("\n".join(report(open_library(DATA_DIR), queries)))
     print(f"Count the queries with a useful screen in the top 5: gate passes at 7/{len(queries)}.")
 
 

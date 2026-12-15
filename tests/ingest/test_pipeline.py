@@ -90,3 +90,27 @@ def test_unsupported_format_rejected(env, tmp_path):
 def test_missing_file_rejected(env, tmp_path):
     with pytest.raises(IngestError, match="not found"):
         run(env, tmp_path / "nope.png")
+
+
+def test_open_library_backfills_note_vectors(tmp_path):
+    from inspiration_mcp.ingest.pipeline import open_library
+    from inspiration_mcp.store.db import Screen, insert_screen, missing_note_vectors
+
+    conn = open_library(tmp_path)
+    insert_screen(
+        conn,
+        Screen(
+            path="x",
+            thumb_path="y",
+            sha256="s",
+            note="neon aurora blob",
+            description="d",
+            platform="web",
+            screen_type="login",
+            palette=[],
+        ),
+        [0.0] * 384,
+    )
+    assert missing_note_vectors(conn)
+    conn = open_library(tmp_path)
+    assert missing_note_vectors(conn) == []

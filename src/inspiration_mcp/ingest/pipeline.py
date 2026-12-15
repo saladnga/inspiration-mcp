@@ -7,14 +7,17 @@ from pathlib import Path
 
 from PIL import Image, UnidentifiedImageError
 
-from inspiration_mcp import DATA_DIR
+from inspiration_mcp import DATA_DIR, DB_NAME
 from inspiration_mcp.embed import embed_documents
 from inspiration_mcp.store.db import (
     Screen,
+    add_note_vectors,
     find_by_sha256,
     get_screen,
+    init_db,
     insert_screen,
     link_project,
+    missing_note_vectors,
 )
 from inspiration_mcp.tagger.base import Tagger
 
@@ -30,6 +33,16 @@ class IngestError(ValueError):
 def search_text(description: str, note: str, components: list[str], tags: list[str]) -> str:
     """What a screen's search vector is built from (ingest and note edits must agree)."""
     return "\n".join([description, note, ", ".join(components), ", ".join(tags)])
+
+
+def open_library(data_dir: Path = DATA_DIR) -> sqlite3.Connection:
+    """Open (creating if needed) the library, adding note vectors that are missing."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    conn = init_db(data_dir / DB_NAME)
+    if missing := missing_note_vectors(conn):
+        vectors = embed_documents([note for _, note in missing])
+        add_note_vectors(conn, {sid: v for (sid, _), v in zip(missing, vectors, strict=True)})
+    return conn
 
 
 def ingest(
@@ -63,9 +76,9 @@ def ingest(
         return get_screen(conn, existing)
 
     result = tagger.tag(path)
-    vector = embed_documents(
-        [search_text(result.description, note, result.components, result.tags)]
-    )[0]
+    vector, note_vector = embed_documents(
+        [search_text(result.description, note, result.components, result.tags), note]
+    )
 
     # Files are named by content hash, so a failed insert leaves nothing a retry won't reuse.
     rel, thumb_rel = (
@@ -87,4 +100,4 @@ def ingest(
         **result.model_dump(),
         projects=[project] if project else [],
     )
-    return get_screen(conn, insert_screen(conn, screen, vector))
+    return get_screen(conn, insert_screen(conn, screen, vector, note_vector))

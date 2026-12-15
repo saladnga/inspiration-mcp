@@ -48,6 +48,11 @@ CREATE VIRTUAL TABLE IF NOT EXISTS screen_vectors USING vec0(
     screen_id INTEGER PRIMARY KEY,
     embedding float[{EMBEDDING_DIM}] distance_metric=cosine
 );
+-- The note alone, so a short note isn't drowned out by the longer description.
+CREATE VIRTUAL TABLE IF NOT EXISTS note_vectors USING vec0(
+    screen_id INTEGER PRIMARY KEY,
+    embedding float[{EMBEDDING_DIM}] distance_metric=cosine
+);
 """
 
 
@@ -115,7 +120,10 @@ def _link(conn: sqlite3.Connection, screen_id: int, names: list[str], kind: str)
 
 
 def insert_screen(
-    conn: sqlite3.Connection, screen: Screen, vector: list[float] | None = None
+    conn: sqlite3.Connection,
+    screen: Screen,
+    vector: list[float] | None = None,
+    note_vector: list[float] | None = None,
 ) -> int:
     with conn:  # one transaction: screen row, its links and its vector together
         conn.execute("BEGIN")
@@ -139,6 +147,8 @@ def insert_screen(
         _link(conn, screen_id, screen.projects, "project")
         if vector is not None:
             insert_vector(conn, screen_id, vector)
+        if note_vector is not None:
+            insert_vector(conn, screen_id, note_vector, "note_vectors")
     return screen_id
 
 
@@ -175,9 +185,11 @@ def get_screen(conn: sqlite3.Connection, screen_id: int) -> Screen | None:
     )
 
 
-def insert_vector(conn: sqlite3.Connection, screen_id: int, vector: list[float]) -> None:
+def insert_vector(
+    conn: sqlite3.Connection, screen_id: int, vector: list[float], table: str = "screen_vectors"
+) -> None:
     conn.execute(
-        "INSERT INTO screen_vectors (screen_id, embedding) VALUES (?, ?)",
+        f"INSERT INTO {table} (screen_id, embedding) VALUES (?, ?)",
         (screen_id, sqlite_vec.serialize_float32(vector)),
     )
 
@@ -201,14 +213,20 @@ def search(
 ) -> list[tuple[int, float]]:
     """Closest screens matching every given filter, as (id, cosine distance).
 
-    Filters apply before ranking, so a filter never empties a truncated KNN result.
+    A screen's distance is the closer of its full vector (description, note, components,
+    tags) and its note-only vector. Filters apply before ranking.
     """
     # ponytail: exact full scan over all vectors; fine for hundreds of screens. Move the
     # filters into vec0 metadata columns if the library grows past ~10k.
     return conn.execute(
         """
-        SELECT s.id, vec_distance_cosine(v.embedding, :vector) AS distance
+        SELECT s.id, MIN(
+            vec_distance_cosine(v.embedding, :vector),
+            CASE WHEN n.embedding IS NULL THEN 2.0  -- sqlite-vec errors on NULL
+                 ELSE vec_distance_cosine(n.embedding, :vector) END
+        ) AS distance
         FROM screens s JOIN screen_vectors v ON v.screen_id = s.id
+        LEFT JOIN note_vectors n ON n.screen_id = s.id
         WHERE (:platform IS NULL OR s.platform = :platform)
           AND (:screen_type IS NULL OR s.screen_type = :screen_type)
           AND (:project IS NULL OR EXISTS (
@@ -233,8 +251,9 @@ def update_screen(
     note: str | None = None,
     screen_type: ScreenType | None = None,
     vector: list[float] | None = None,
+    note_vector: list[float] | None = None,
 ) -> None:
-    """Change the note, screen type and/or search vector; other fields stay."""
+    """Change the note, screen type and/or search vectors; other fields stay."""
     with conn:
         conn.execute("BEGIN")
         if note is not None:
@@ -246,13 +265,17 @@ def update_screen(
         if vector is not None:
             conn.execute("DELETE FROM screen_vectors WHERE screen_id = ?", (screen_id,))
             insert_vector(conn, screen_id, vector)
+        if note_vector is not None:
+            conn.execute("DELETE FROM note_vectors WHERE screen_id = ?", (screen_id,))
+            insert_vector(conn, screen_id, note_vector, "note_vectors")
 
 
 def delete_screen(conn: sqlite3.Connection, screen_id: int) -> None:
     """Delete a screen's row, vector and links. Image files are the caller's job."""
     with conn:
         conn.execute("BEGIN")
-        conn.execute("DELETE FROM screen_vectors WHERE screen_id = ?", (screen_id,))  # no cascade
+        for table in ("screen_vectors", "note_vectors"):  # vec0 tables don't cascade
+            conn.execute(f"DELETE FROM {table} WHERE screen_id = ?", (screen_id,))
         conn.execute("DELETE FROM screens WHERE id = ?", (screen_id,))  # cascades the links
 
 
@@ -280,3 +303,17 @@ def project_counts(conn: sqlite3.Connection) -> list[tuple[str, int]]:
         "SELECT p.name, COUNT(*) FROM projects p JOIN screen_projects sp ON sp.project_id = p.id"
         " GROUP BY p.id ORDER BY COUNT(*) DESC, p.name"
     ).fetchall()
+
+
+def missing_note_vectors(conn: sqlite3.Connection) -> list[tuple[int, str]]:
+    """(id, note) of screens saved before note vectors existed."""
+    return conn.execute(
+        "SELECT id, note FROM screens WHERE id NOT IN (SELECT screen_id FROM note_vectors)"
+    ).fetchall()
+
+
+def add_note_vectors(conn: sqlite3.Connection, vectors: dict[int, list[float]]) -> None:
+    with conn:
+        conn.execute("BEGIN")
+        for screen_id, vector in vectors.items():
+            insert_vector(conn, screen_id, vector, "note_vectors")
