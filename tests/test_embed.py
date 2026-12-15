@@ -33,3 +33,15 @@ def test_hub_telemetry_and_implicit_token_disabled():
 
     assert constants.HF_HUB_DISABLE_TELEMETRY
     assert constants.HF_HUB_DISABLE_IMPLICIT_TOKEN
+
+
+def test_first_download_is_announced_on_stderr(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(embed, "MODEL_DIR", tmp_path / "models")
+    monkeypatch.setattr(embed, "TextEmbedding", lambda *a, **k: object())
+    embed._model.cache_clear()
+    try:
+        embed._model()
+    finally:
+        embed._model.cache_clear()
+    out = capsys.readouterr()
+    assert out.out == "" and "downloading" in out.err

@@ -178,3 +178,15 @@ def test_add_says_which_model_tags(data_dir, tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "make_tagger", Named)
     result = add(image(tmp_path / "a.png"), "--note", "x")
     assert "tagging with claude-test-model" in result.stderr
+
+
+def test_list_unknown_project_lists_existing(data_dir, tmp_path):
+    add(image(tmp_path / "a.png"), "--note", "x", "--project", "site")
+    result = runner.invoke(cli.app, ["list", "--project", "stie"])
+    assert result.exit_code == 1 and "stie" in result.stderr and "site" in result.stderr
+
+
+def test_add_several_paths_hints_shared_note(data_dir, tmp_path):
+    a, b = image(tmp_path / "a.png"), image(tmp_path / "b.png", size=(500, 900))
+    assert "same note" in add(a, b, "--note", "x").stderr
+    assert "same note" not in add(a, "--note", "x").stderr

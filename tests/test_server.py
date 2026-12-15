@@ -176,3 +176,28 @@ def test_tools_share_screen_fields(library):
     hit = call("search_screens", query="login").structured_content["result"][0]
     details = call("get_screen", screen_id=hit["id"]).structured_content
     assert hit.keys() - {"score"} == details.keys()
+
+
+def test_search_unknown_project_lists_existing(library):
+    async def run():
+        async with Client(mcp) as client:
+            return await client.call_tool(
+                "search_screens", {"query": "x", "project": "alhpa"}, raise_on_error=False
+            )
+
+    result = asyncio.run(run())
+    assert result.is_error and "alhpa" in result.content[0].text
+    assert "alpha" in result.content[0].text
+
+
+def test_tool_descriptions_guide_agents():
+    async def run():
+        async with Client(mcp) as client:
+            return {t.name: t for t in await client.list_tools()}
+
+    tools = asyncio.run(run())
+    note = tools["add_screen"].input_schema["properties"]["note"]["description"]
+    assert "user's own" in note and "ask" in note
+    schemas = str(tools["search_screens"].output_schema) + str(tools["get_screen"].description)
+    assert "owner" not in schemas
+    assert "ranking" in str(tools["search_screens"].output_schema)

@@ -52,6 +52,11 @@ def add(
     except TaggerError as e:
         typer.echo(f"error: {e}", err=True)
         raise typer.Exit(1) from None
+    if len(paths) > 1:
+        typer.echo(
+            f"note: all {len(paths)} files get the same note; `inspo inbox` asks for one each.",
+            err=True,
+        )
     if model := getattr(tagger, "model", None):
         typer.echo(f"tagging with {model}", err=True)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -142,6 +147,9 @@ def list_(
     """Show saved screens, newest first, with their ids."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     conn = init_db(DATA_DIR / DB_NAME)
+    projects = project_counts(conn)
+    if project is not None and project not in (names := [name for name, _ in projects]):
+        _fail(f"no project named {project!r}; existing: {', '.join(names) or 'none yet'}")
     ids = list_screens(conn, project, screen_type)
     if not ids and project is None and screen_type is None:
         typer.echo('The library is empty. Save a screenshot with: inspo add <file> --note "..."')
@@ -149,5 +157,5 @@ def list_(
     for screen_id in ids:
         s = get_screen(conn, screen_id)
         typer.echo(f"#{s.id:<4} {s.platform}/{s.screen_type:<15} {s.note[:80]}")
-    if projects := project_counts(conn):
+    if projects:
         typer.echo("\nprojects: " + ", ".join(f"{name} ({n})" for name, n in projects))

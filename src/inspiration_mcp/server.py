@@ -29,7 +29,7 @@ class ScreenDetails(BaseModel):
     platform: Platform
     screen_type: ScreenType
     description: str
-    note: str = Field(description="Why the owner saved this screen.")
+    note: str = Field(description="Why the user saved this screen, in their own words.")
     tags: list[str]
     components: list[str]
     palette: list[HexColor]
@@ -37,7 +37,10 @@ class ScreenDetails(BaseModel):
 
 
 class ScreenHit(ScreenDetails):
-    score: float = Field(description="Similarity to the query, 0 to 1; higher is closer.")
+    score: float = Field(
+        description="Similarity to the query, for ranking only: higher is closer. Typical"
+        " values are 0.6-0.8; it is not a percentage match."
+    )
 
 
 def _details(screen: db.Screen, **extra) -> dict:
@@ -60,10 +63,15 @@ def search_screens(
 ) -> list[ScreenHit]:
     """Search saved UI reference screenshots by meaning, with optional filters.
 
-    Returns the closest matches with the owner's note on why each was saved.
+    Returns the closest matches with the user's note on why each was saved.
     Use get_screen with an id to see the image.
     """
     conn = _connect()
+    if project is not None:
+        names = [name for name, _ in db.project_counts(conn)]
+        if project not in names:
+            existing = ", ".join(names) or "none yet"
+            raise ToolError(f"No project named {project!r}; existing: {existing}.")
     return [
         ScreenHit(**_details(db.get_screen(conn, screen_id), score=round(1 - distance, 3)))
         for screen_id, distance in db.search(
@@ -91,7 +99,13 @@ def get_screen(screen_id: int) -> ToolResult:
 @mcp.tool
 def add_screen(
     image_path: Annotated[str, Field(description="Absolute path to a PNG, JPEG, GIF or WebP.")],
-    note: Annotated[str, Field(description="Why this screen is worth keeping (required).")],
+    note: Annotated[
+        str,
+        Field(
+            description="Why this screen is worth keeping, in the user's own words. If the"
+            " user gave no reason, ask them; never invent one."
+        ),
+    ],
     project: str | None = None,
 ) -> ScreenDetails:
     """Save a UI screenshot to the reference library; it is tagged automatically.
